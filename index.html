@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RS Jam</title>
+<link rel="stylesheet" href="vendor/fonts.css">
+<style>
+  :root {
+    --stage: #17161c;
+    --tolex: #2a2530;
+    --tolex-2: #332d3a;
+    --seam: #3f3848;
+    --paper: #ede6d6;
+    --muted: #a59eb0;
+    --teal: #2e8c86;
+    --teal-hi: #3fb3ab;
+    --lamp: #f2b84b;
+    --red: #e0524a;
+    --ok: #3fbf6a;
+    --radius-panel: 10px;
+    --radius-ctl: 6px;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--stage); color: var(--paper);
+    font: 15px/1.45 Barlow, system-ui, sans-serif;
+    display: grid; grid-template-rows: auto 1fr auto; overflow: hidden;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button {
+    background: var(--tolex-2); border: 1px solid var(--seam); border-radius: var(--radius-ctl);
+    padding: 7px 12px; cursor: pointer;
+  }
+  button:hover { border-color: var(--muted); }
+  button.go { background: var(--teal); border-color: var(--teal-hi); font-weight: 600; }
+  button.go:hover { background: var(--teal-hi); }
+  button:disabled { opacity: .45; cursor: default; }
+  :focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+  input[type=text], select {
+    background: var(--stage); border: 1px solid var(--seam); border-radius: var(--radius-ctl); padding: 7px 9px; min-width: 0;
+  }
+  input[type=range] { accent-color: var(--teal-hi); width: 100%; }
+
+  /* fejléc */
+  header {
+    display: flex; align-items: center; gap: 16px; padding: 8px 16px;
+    background: var(--tolex); border-bottom: 2px solid #0d0c10;
+  }
+  .brand { font: 800 26px/1 "Big Shoulders Display", sans-serif; letter-spacing: .02em; }
+  .brand span { color: var(--lamp); }
+  .roomtag { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  .roomtag b { font: 800 22px/1 "Big Shoulders Display", sans-serif; color: var(--paper); letter-spacing: .12em; }
+  .spacer { flex: 1; }
+  .micbtn[aria-pressed=true] { background: var(--teal); border-color: var(--teal-hi); }
+  .meter { width: 70px; height: 8px; background: #0d0c10; border-radius: 4px; overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 0; background: var(--ok); transition: width .08s linear; }
+
+  /* fő elrendezés */
+  main { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
+
+  /* menü: lenyíló oldalpanel (közös játék, dalok) – játék közben rejtve */
+  .drawer { position: fixed; left: 0; top: 58px; bottom: 58px; width: min(340px, 92vw); z-index: 6;
+    background: var(--tolex); border-right: 2px solid #0d0c10; box-shadow: 12px 0 30px rgba(0,0,0,.45);
+    overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 18px;
+    transform: translateX(-105%); transition: transform .18s ease-out; visibility: hidden; }
+  .drawer.open { transform: none; visibility: visible; }
+  .drawer .dhead { display: flex; justify-content: space-between; align-items: center; }
+  .drawer .dhead h2 { margin: 0; font-size: 24px; }
+  #menubtn[aria-expanded=true] { background: var(--teal); border-color: var(--teal-hi); }
+  h2 { font: 700 20px/1.1 "Big Shoulders Display", sans-serif; margin: 0 0 8px; letter-spacing: .02em; }
+  .hint { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > * { flex: 1; }
+  .row > button { flex: none; }
+
+  .drop { display: block; cursor: pointer; border: 1.5px dashed var(--seam); border-radius: var(--radius-panel); padding: 12px; text-align: center; color: var(--muted); }
+  .drop.over { border-color: var(--lamp); color: var(--paper); }
+  .songs { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; }
+  .songs li {
+    padding: 8px 10px; border-left: 3px solid transparent; cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px;
+  }
+  .songs li:hover { background: var(--tolex-2); }
+  .songs li.sel { border-left-color: var(--lamp); background: var(--tolex-2); }
+  .songs .t { font-weight: 600; }
+  .songs .a, .songs .d { color: var(--muted); font-size: 13px; }
+  .songs .x { grid-row: span 2; align-self: center; background: none; border: none; color: var(--muted); padding: 2px 6px; }
+  .players { list-style: none; margin: 8px 0 0; padding: 0; }
+  .players li { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: center; padding: 5px 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--seam); }
+  .dot.ready { background: var(--ok); }
+  .dot.missing { background: var(--red); }
+  .players .arr { color: var(--muted); font-size: 13px; }
+
+  /* színpad */
+  .stage { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column;
+    background: radial-gradient(ellipse at 50% 30%, #221f2a 0%, var(--stage) 70%); }
+  .mine { position: relative; flex: 1; min-height: 0; }
+  canvas#hw { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+  /* a társak sávjai: felül, kicsiben, játékosonként egy ablak */
+  .others { flex: 0 0 23%; display: flex; justify-content: center; gap: 10px; padding: 8px 12px 0; min-height: 0; }
+  .peer { position: relative; flex: 0 1 330px; min-width: 0; background: #0f0e13; border: 1px solid var(--seam); border-radius: 8px; overflow: hidden; }
+  .peer canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .peer .who { position: absolute; left: 8px; top: 5px; right: 8px; font-size: 13px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; pointer-events: none; }
+  .peer .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .peer .nm i { font-style: normal; color: var(--muted); font-weight: 500; font-size: 12px; margin-left: 5px; }
+  .peer .pts { font: 800 19px/1 "Big Shoulders Display", sans-serif; font-variant-numeric: tabular-nums; }
+  .peer .pts small { font-size: 14px; color: var(--muted); margin-left: 6px; }
+  .peer .pts small.on { color: var(--lamp); }
+  .peer .msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 20px; text-align: center; color: var(--muted); font-size: 14px; }
+  .overlay {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
+    background: rgba(23,22,28,.78);
+  }
+  .overlay[hidden] { display: none; }
+  .card { background: var(--tolex); border: 1px solid var(--seam); border-radius: var(--radius-panel); padding: 22px 24px; max-width: 560px; width: 100%; }
+  .card h1 { font: 800 44px/1 "Big Shoulders Display", sans-serif; margin: 0 0 4px; }
+  .card .by { color: var(--muted); margin: 0 0 18px; font-size: 17px; }
+  .card label { display: block; color: var(--muted); font-size: 13px; margin-bottom: 4px; }
+  .card .actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+  .count { font: 900 160px/1 "Big Shoulders Display", sans-serif; color: var(--lamp); text-shadow: 0 0 40px rgba(242,184,75,.35); }
+  .judgement { position: absolute; left: 50%; top: 3%; transform: translateX(-50%); white-space: nowrap; font: 800 26px/1 "Big Shoulders Display", sans-serif; pointer-events: none; opacity: 0; transition: opacity .25s; }
+  .judgement.show { opacity: 1; transition: none; }
+  table.res { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  table.res th, table.res td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--seam); }
+  table.res td.n { font: 700 20px "Big Shoulders Display", sans-serif; }
+
+  /* pontok */
+  /* saját pontok: tömör doboz a sáv bal felső sarkában; rangsor jobb felül (csak közös játéknál) */
+  .hud { position: absolute; left: 10px; top: 8px; z-index: 2; pointer-events: none; background: rgba(23,22,28,.72);
+    border: 1px solid var(--seam); border-radius: 8px; padding: 6px 10px 7px; }
+  .hud .top { display: flex; align-items: center; gap: 8px; }
+  .score { font: 900 30px/1 "Big Shoulders Display", sans-serif; font-variant-numeric: tabular-nums; }
+  .mult { font: 800 17px/1 "Big Shoulders Display", sans-serif; color: var(--muted); border: 2px solid var(--seam); border-radius: 12px; padding: 2px 7px; }
+  .mult.on { border-color: var(--lamp); color: var(--lamp); box-shadow: 0 0 12px rgba(242,184,75,.35); }
+  .stats { display: flex; gap: 10px; margin-top: 3px; font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .stats b { color: var(--paper); font-weight: 600; }
+  .hud .hint { margin: 3px 0 0; font-size: 12px; }
+  .rank { position: absolute; right: 10px; top: 8px; z-index: 2; pointer-events: none; background: rgba(23,22,28,.72);
+    border: 1px solid var(--seam); border-radius: 8px; padding: 5px 10px; min-width: 170px; }
+  .board { list-style: none; padding: 0; margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .board li { display: grid; grid-template-columns: 14px 1fr auto; gap: 6px; padding: 2px 0; align-items: baseline; }
+  .board li .pos { color: var(--muted); }
+  .board li.me .nm { color: var(--lamp); }
+  .board .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .board .nm i { font-style: normal; color: var(--muted); font-weight: 500; font-size: 11px; margin-left: 4px; }
+  .board .sc { font: 700 15px "Big Shoulders Display", sans-serif; }
+
+  /* lejátszás-sáv */
+  footer { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--tolex); border-top: 2px solid #0d0c10; }
+  .prog { flex: 1; height: 8px; background: #0d0c10; border-radius: 4px; position: relative; cursor: pointer; }
+  .prog i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--teal-hi); border-radius: 4px; }
+  .prog b { position: absolute; top: -4px; width: 2px; height: 16px; background: var(--lamp); }
+  .time { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 92px; text-align: right; }
+
+  dialog { background: var(--tolex); color: var(--paper); border: 1px solid var(--seam); border-radius: var(--radius-panel); padding: 0; width: min(560px, 94vw); }
+  .swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+  .sw { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); background: var(--stage);
+    border: 1px solid var(--seam); border-radius: var(--radius-ctl); padding: 4px 6px; cursor: pointer; }
+  .sw input { width: 26px; height: 20px; padding: 0; border: none; background: none; cursor: pointer; flex: none; }
+  .sw span { line-height: 1.15; }
+  dialog { max-height: 92vh; overflow: auto; }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  dialog .in { padding: 20px 22px; display: flex; flex-direction: column; gap: 14px; }
+  dialog h2 { font-size: 26px; }
+  dialog .field label { display: block; color: var(--muted); font-size: 13px; margin-bottom: 4px; }
+  .tuner { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+  .tuner div { text-align: center; padding: 6px 0; border-radius: var(--radius-ctl); background: var(--stage); border: 1px solid var(--seam); }
+  .tuner div.hit { border-color: var(--ok); }
+  .needle { height: 34px; background: var(--stage); border-radius: var(--radius-ctl); position: relative; overflow: hidden; }
+  .needle::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: var(--muted); }
+  .needle i { position: absolute; top: 4px; bottom: 4px; width: 6px; margin-left: -3px; background: var(--lamp); border-radius: 3px; left: 50%; transition: left .1s; }
+  .toast { position: fixed; left: 50%; bottom: 70px; transform: translateX(-50%); background: var(--tolex-2); border: 1px solid var(--seam);
+    padding: 10px 16px; border-radius: var(--radius-ctl); max-width: 90vw; z-index: 10; }
+  .toast.err { border-color: var(--red); }
+
+  @media (max-width: 760px) {
+    .others { flex-basis: 22%; gap: 6px; padding: 6px 6px 0; }
+    .rank { display: none; }
+    .card h1 { font-size: 34px; } .card .by { font-size: 15px; }
+    footer { flex-wrap: wrap; } .prog { flex-basis: 100%; order: 9; }
+    header { flex-wrap: wrap; gap: 8px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <button id="menubtn" aria-expanded="false" aria-controls="drawer">Menü</button>
+  <div class="brand">RS <span>Jam</span></div>
+  <div class="roomtag" id="roomtag" hidden>Szoba <b id="roomcode"></b><button id="copycode" title="Kód másolása">Másolás</button></div>
+  <div class="spacer"></div>
+  <div class="meter" title="Gitárjel szintje"><i id="meter"></i></div>
+  <button class="micbtn" id="micbtn" aria-pressed="false">Gitár bekapcsolása</button>
+  <button id="tunebtn">Hangoló</button>
+  <button id="setbtn">Beállítások</button>
+</header>
+
+<main>
+  <aside class="drawer" id="drawer" aria-label="Menü">
+    <div class="dhead"><h2>Menü</h2><button id="drawerclose" aria-label="Menü bezárása">Bezárás</button></div>
+    <section>
+      <h2>Közös játék</h2>
+      <div class="field"><input type="text" id="name" style="width:100%" maxlength="24" placeholder="A neved" aria-label="A neved"></div>
+      <div id="lobby-out">
+        <div class="row" style="margin-top:8px"><button class="go" id="create">Szoba létrehozása</button></div>
+        <div class="row" style="margin-top:8px"><input type="text" id="joincode" maxlength="5" placeholder="Szobakód" aria-label="Szobakód"><button id="join">Csatlakozás</button></div>
+        <p class="hint">Egyedül is játszhatsz: válassz dalt lent.</p>
+      </div>
+      <div id="lobby-in" hidden>
+        <ul class="players" id="players"></ul>
+        <div class="row" style="margin-top:8px"><button id="leave">Kilépés a szobából</button></div>
+      </div>
+    </section>
+    <section>
+      <h2>Dalok</h2>
+      <label class="drop" id="drop">
+        Húzd ide a .rsjam fájlokat, vagy kattints
+        <input type="file" id="files" accept=".rsjam,.zip" multiple hidden>
+      </label>
+      <input type="text" id="search" placeholder="Keresés" aria-label="Keresés a dalok között" style="width:100%;margin-top:8px">
+      <ul class="songs" id="songs"></ul>
+    </section>
+  </aside>
+
+  <div class="stage" id="stage">
+    <div class="others" id="others" hidden></div>
+    <div class="mine">
+      <canvas id="hw"></canvas><div class="judgement" id="judgement"></div>
+      <div class="hud">
+        <div class="top"><div class="score" id="score">0</div><div class="mult" id="mult">×1</div></div>
+        <div class="stats"><span>sorozat <b id="streak">0</b></span><span><b id="acc">–</b></span><span>tök./jó <b id="pg">0 / 0</b></span><span>kimaradt <b id="miss">0</b></span></div>
+        <p class="hint" id="nomic">Pontozáshoz kapcsold be a gitárt.</p>
+      </div>
+      <div class="rank" id="rank" hidden><ul class="board" id="board"></ul></div>
+    </div>
+    <div class="overlay" id="ov-empty">
+      <div class="card">
+        <h1>Válassz egy dalt</h1>
+        <p class="by">A dalcsomagokat (.rsjam) a csomagoló készíti a CDLC-idből és az rs-autochart kimenetéből. Húzd őket a Menü → Dalok mezőbe.</p>
+        <p class="hint">Közös játéknál a host választja a dalt; mindenkinek meg kell lennie ugyanabból a CDLC-ből készült csomagnak.</p>
+        <div class="actions"><button id="demo">Kipróbálom a demó dallal</button></div>
+      </div>
+    </div>
+    <div class="overlay" id="ov-lobby" hidden>
+      <div class="card">
+        <h1 id="l-title"></h1>
+        <p class="by" id="l-by"></p>
+        <div class="field">
+          <label for="arrsel">A te sávod</label>
+          <select id="arrsel" style="width:100%"></select>
+          <p class="hint" id="l-tuning"></p>
+        </div>
+        <div class="field" style="margin-top:12px">
+          <label for="instsel">A hangszered</label>
+          <div class="row"><select id="instsel"></select><select id="tunsel"></select></div>
+          <p class="hint" id="l-inst"></p>
+        </div>
+        <p class="hint" id="l-missing" hidden></p>
+        <div class="actions">
+          <button class="go" id="start">Indítás</button>
+          <button id="ready" hidden>Kész vagyok</button>
+        </div>
+        <p class="hint" id="l-note"></p>
+      </div>
+    </div>
+    <div class="overlay" id="ov-count" hidden><div class="count" id="count">3</div></div>
+    <div class="overlay" id="ov-res" hidden>
+      <div class="card">
+        <h1>Vége</h1>
+        <p class="by" id="r-song"></p>
+        <table class="res"><thead><tr><th>Játékos</th><th>Pont</th><th>Pontosság</th><th>Leghosszabb sorozat</th></tr></thead><tbody id="r-body"></tbody></table>
+        <p class="hint" id="r-tip"></p><button id="r-tipapply" hidden></button>
+        <div class="actions"><button class="go" id="r-again">Újra</button><button id="r-close">Vissza</button></div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<footer>
+  <button id="pp" disabled>Lejátszás</button>
+  <button id="restart" disabled>Elölről</button>
+  <select id="section" aria-label="Ugrás szakaszra" disabled><option value="">Szakasz…</option></select>
+  <select id="speed" aria-label="Sebesség" disabled>
+    <option value="1">100%</option><option value="0.9">90%</option><option value="0.8">80%</option>
+    <option value="0.7">70%</option><option value="0.6">60%</option><option value="0.5">50%</option>
+  </select>
+  <div class="prog" id="prog"><i id="progbar"></i></div>
+  <div class="time" id="time">0:00 / 0:00</div>
+</footer>
+
+<dialog id="dlg-set">
+  <div class="in">
+    <h2>Beállítások</h2>
+    <div class="field"><label for="dev">Gitár bemenet (mikrofon vagy hangkártya)</label><select id="dev" style="width:100%"><option value="">Alapértelmezett</option></select></div>
+    <div class="field"><label for="tol">Pontozás szigorúsága</label>
+      <select id="tol" style="width:100%">
+        <option value="strict">Szigorú – pontos hangolás és időzítés</option>
+        <option value="normal">Normál – kissé hamis gitár, ±0,1–0,15 mp (ajánlott)</option>
+        <option value="loose">Laza – kezdőknek; néha a szomszéd bundot is elfogadja</option>
+      </select></div>
+    <div class="field"><label for="sens">Érzékenység: <b id="sensv"></b></label><input type="range" id="sens" min="0.6" max="1.6" step="0.05">
+      <p class="hint">Ha a jól lefogott hangokat is kihagyottnak veszi, növeld; ha a hibásakat is elfogadja, csökkentsd.</p></div>
+    <div class="field"><label for="lat">Késleltetés: <b id="latv"></b> ms</label>
+      <div class="row"><input type="range" id="lat" min="-150" max="450" step="5"><button id="calib">Kalibrálás</button></div>
+      <p class="hint" id="calibmsg">A gitárod hangja a hangkártyán, a dal a hangszórón át késik. Kalibrálás: pengess tompítva minden kattanásra.</p></div>
+    <div class="field"><label for="nspeed">Hangok sebessége: <b id="nspeedv"></b></label><input type="range" id="nspeed" min="0.6" max="1.8" step="0.1"></div>
+    <div class="field"><label for="vol">A dal hangereje</label><input type="range" id="vol" min="0" max="1" step="0.05"></div>
+    <div class="field"><label for="palsel">Húrszínek</label>
+      <div class="row"><select id="palsel"></select><button id="palreset">Alaphelyzet</button></div>
+      <div class="swatches" id="swatches"></div>
+      <p class="hint">Kattints egy színre a módosításhoz. A 7. és 8. húr színe a bővített hangszereknél kell.</p></div>
+    <div class="field"><label><input type="checkbox" id="lowleft"> A mély E húr felül (mint a Rocksmithben)</label></div>
+    <div class="actions" style="display:flex;justify-content:flex-end"><button class="go" id="set-ok">Kész</button></div>
+  </div>
+</dialog>
+
+<dialog id="dlg-tune">
+  <div class="in">
+    <h2>Hangoló</h2>
+    <p class="hint" id="tune-target"></p>
+    <div class="tuner" id="tune-strings"></div>
+    <div style="text-align:center;font:800 54px/1 'Big Shoulders Display',sans-serif" id="tune-note">–</div>
+    <div class="needle"><i id="tune-needle"></i></div>
+    <p class="hint" style="text-align:center" id="tune-cents"></p>
+    <div class="actions" style="display:flex;justify-content:flex-end"><button class="go" id="tune-ok">Kész</button></div>
+  </div>
+</dialog>
+
+<script src="vendor/jszip.min.js"></script>  <!-- JSZip 3.10.1 (MIT) -->
+<script src="vendor/peerjs.min.js"></script>  <!-- PeerJS 1.5.4 (MIT) -->
+<script src="js/core.js"></script>
+<script src="js/instrument.js"></script>
+<script src="js/library.js"></script>
+<script src="js/player.js"></script>
+<script src="js/mic.js"></script>
+<script src="js/judge.js"></script>
+<script src="js/highway.js"></script>
+<script src="js/game.js"></script>
+<script src="js/net.js"></script>
+<script src="js/tools.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
