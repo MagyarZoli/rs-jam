@@ -8,7 +8,7 @@ RSJ.Game = class extends RSJ.Emitter {
     this.song = song;
     // a kotta átírása a választott hangszerre (7/8 húros gitár, 5/6 húros basszus)
     const src = song.chart.arrangements[arrIndex];
-    const rm = inst ? RSJ.remapArrangement(src, inst.id, inst.tun) : { arr: src, info: "" };
+    const rm = inst ? RSJ.remapArrangement(src, inst.id, inst.tun, inst.capo) : { arr: src, info: "" };
     this.instInfo = rm.info;
     this.instOk = !!rm.arr;
     this.arr = RSJ.prepareArrangement(rm.arr || src);

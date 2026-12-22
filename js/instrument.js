@@ -35,6 +35,12 @@ RSJ.INSTRUMENTS = {
       { id: "dropa", name: "Drop A (A E A D G B E)", open: [33, 40, 45, 50, 55, 59, 64] },
       { id: "auto", name: "A dalhoz igazítva (+1 mély húr)" },
     ] },
+    { id: "uke", n: 4, name: "Ukulele", low: 0, def: "gcea", tunings: [
+      { id: "gcea", name: "Standard (G C E A, magas G)", open: [67, 60, 64, 69] },
+      { id: "lowg", name: "Mély G (G C E A)", open: [55, 60, 64, 69] },
+      { id: "adfb", name: "D-hangolás (A D F# B)", open: [69, 62, 66, 71] },
+      { id: "dgbe", name: "Bariton (D G B E)", open: [50, 55, 59, 64] },
+    ] },
     { id: "g8", n: 8, name: "8 húros", low: 2, def: "fs", tunings: [
       { id: "fs", name: "F# standard (F# B E A D G B E)", open: [30, 35, 40, 45, 50, 55, 59, 64] },
       { id: "e", name: "E standard (E A D G C F A D)", open: [28, 33, 38, 43, 48, 53, 57, 62] },
@@ -92,14 +98,18 @@ function assignStrings(srcOpen, frets, dstOpen) {
 }
 
 /* A kotta átírása a hangszerre. Visszaad: {arr, info} – arr: a kotta új húrokkal/bundokkal;
-   info: rövid magyarázat; arr === null, ha ezen a hangolásón nem játszható. */
-RSJ.remapArrangement = function (arr, instId, tuningId) {
+   info: rövid magyarázat (mi változott, hány hang marad ki).
+   capo: a játékos capója (bund), vagy null = a dal szerinti (a dal hangolásánál a dal capója).
+   Ami a hangszeren nem szólaltatható meg (nincs hozzá elég mély húr, vagy a capo alá esne és nincs
+   mélyebb húr), az KIMARAD: nem látszik, nem számít a pontozásba. */
+RSJ.remapArrangement = function (arr, instId, tuningId, capo) {
   const kind = RSJ.instKind(arr);
-  const inst = RSJ.INSTRUMENTS[kind].find((x) => x.id === instId);
-  const tun = inst && (inst.tunings.find((t) => t.id === tuningId) || inst.tunings.find((t) => t.id === inst.def));
-  if (!inst || !tun || tun.id === "song") return { arr: { ...arr, lowExtra: 0 }, info: "" };
-  const capo = arr.capo || 0, m = arr.strings;
-  if (tun.id === "auto") {
+  const inst = RSJ.INSTRUMENTS[kind].find((x) => x.id === instId) || RSJ.INSTRUMENTS[kind][0];
+  const tun = inst.tunings.find((t) => t.id === tuningId) || inst.tunings.find((t) => t.id === inst.def);
+  const songCapo = arr.capo || 0, m = arr.strings;
+  const c = capo == null ? (tun.id === "song" ? songCapo : 0) : capo;
+  if (tun.id === "song" && c === songCapo) return { arr: { ...arr, lowExtra: 0 }, info: "" };
+  if (tun.id === "auto" && c === songCapo) {
     const extraHigh = inst.n - m - inst.low;
     const lows = Array.from({ length: inst.low }, (_, k) => arr.open[0] - 5 * (inst.low - k));
     const highs = Array.from({ length: Math.max(0, extraHigh) }, (_, k) => arr.open[m - 1] + 5 * (k + 1));
@@ -108,61 +118,130 @@ RSJ.remapArrangement = function (arr, instId, tuningId) {
     return { arr: { ...arr, strings: open.length, open, events, lowExtra: inst.low, instName: `${inst.name}, ${tunName(open)}` },
       info: `A dal húrjai változatlanok, a bundok ugyanazok; plusz húr: ${[...lows, ...highs].map(RSJ.midiName).join(", ")}.` };
   }
-  // rögzített hangolás: a capót beleszámoljuk a hangmagasságba (a hangszeren nincs capo)
-  const src = arr.open.map((o) => o + capo);
-  const frets = Array.from({ length: m }, () => []);
-  let lowest = 1e9;
-  for (const e of arr.events) for (const [s, f] of e.n) {
-    const rf = f === 0 ? 0 : f - capo;
-    frets[s].push(rf); lowest = Math.min(lowest, src[s] + rf);
+  let T = tun.open;
+  if (tun.id === "song") T = arr.open;
+  if (tun.id === "auto") {
+    const lows = Array.from({ length: inst.low }, (_, k) => arr.open[0] - 5 * (inst.low - k));
+    const highs = Array.from({ length: Math.max(0, inst.n - m - inst.low) }, (_, k) => arr.open[m - 1] + 5 * (k + 1));
+    T = [...lows, ...arr.open, ...highs];
   }
-  const map = lowest < tun.open[0] ? null : assignStrings(src, frets, tun.open);
-  if (!map) return { arr: null, info: `Ez a dal mélyebb hangot is kér, mint a hangszer legmélyebb húrja (${tun.name}). ${inst.tunings.some((t) => t.id === "auto") ? "Válaszd „A dalhoz igazítva” hangolást." : "Hangold át a hangszert a dal hangolására (első lehetőség), vagy válassz mélyebb hangolást."}` };
-  const d = map.map((t, s) => src[s] - tun.open[t]);
-  let moved = 0;
-  const events = arr.events.map((e) => {
-    const used = new Set();
-    const n = e.n.map(([s, f]) => {
-      let t = map[s], nf = (f === 0 ? 0 : f - capo) + d[s];
-      if (nf < 0) {                                // ezen a húron nem szól: egy mélyebb húrra kerül
-        const pitch = src[s] + (f === 0 ? 0 : f - capo);
-        for (let u = t - 1; u >= 0; u--) if (!used.has(u) && pitch - tun.open[u] >= 0) { t = u; nf = pitch - tun.open[u]; moved++; break; }
+  const lowExtra = inst.id === "uke" ? -2 : tun.low != null ? tun.low : inst.low || 0;
+  const name = `${inst.name}, ${tun.id === "song" || tun.id === "auto" ? tunName(T) : tun.name}${c ? `, capo ${c}` : ""}`;
+  const res = inst.id === "uke" ? remapUke(arr, T, c) : remapFixed(arr, T, c);
+  const capoTxt = c ? ` Capo a ${c}. bundon: az üres húr a capónál szól, a bundszámok a nyakon mért (abszolút) számok.` : "";
+  const dropTxt = res.dropped ? ` ${res.dropped} hang kimarad (nincs hozzá húr ezen a hangszeren / hangoláson) – nem látszik és nem számít a pontozásba.` : "";
+  return { arr: { ...arr, strings: T.length, open: T, capo: c, tuning: null, events: res.events, lowExtra, instName: name },
+    info: (res.info || "") + capoTxt + dropTxt };
+};
+
+/* hangonként: hangmagasság (a dal capójával együtt) */
+function notePitch(arr, s, f) { return arr.open[s] + (f === 0 ? arr.capo || 0 : f); }
+
+/* rögzített hangolás (+ capo): húronkénti hozzárendelés, ahol nem fér, mélyebb húrra; ha az sincs: kimarad */
+function remapFixed(arr, T, c) {
+  const songCapo = arr.capo || 0, m = arr.strings;
+  const src = arr.open.map((o) => o + songCapo);        // a dal húrjainak legmélyebb hangja (capóval)
+  const E = T.map((o) => o + c);                          // a hangszer húrjainak legmélyebb hangja (capóval)
+  const frets = Array.from({ length: m }, () => []);
+  for (const e of arr.events) for (const [s, f] of e.n) frets[s].push(f === 0 ? 0 : f - songCapo);
+  const map = assignStrings(src, frets, E) || src.map((_, s) => Math.min(E.length - 1, s + Math.max(0, E.length - m)));
+  const d = map.map((t, s) => src[s] - E[t]);
+  let moved = 0, dropped = 0;
+  const events = [];
+  for (const e of arr.events) {
+    const used = new Set(), n = [];
+    for (const [s, f] of e.n) {
+      const p = notePitch(arr, s, f);
+      let t = map[s], nf = p - E[t];
+      if (nf < 0 || used.has(t)) {                         // ezen a húron nem szól: egy mélyebb húrra kerül
+        t = -1;
+        for (let u = map[s] - 1; u >= 0; u--) if (!used.has(u) && p - E[u] >= 0) { t = u; nf = p - E[u]; moved++; break; }
       }
+      if (t < 0 || nf + c > 24) { dropped++; continue; }    // nincs rá húr: kimarad
       used.add(t);
-      return [t, Math.max(0, nf)];
-    });
-    const s0 = e.n.length ? e.n[0][0] : 0;
+      n.push([t, nf === 0 ? 0 : nf + c]);
+    }
+    if (!n.length) continue;
     const out = { ...e, n };
-    if (e.sl != null && e.sl >= 0) out.sl = Math.max(0, e.sl - capo + d[s0]);
-    return out;
-  });
-  const lowExtra = tun.low != null ? tun.low : inst.low;
-  // magyarázat: melyik kottahúr lefogása hány bunddal kerül arrébb (és ha másik húrra, melyikre)
-  const ord = (s) => `${RSJ.midiName(src[s] - capo)}(${m - s}.)`;
+    if (e.sl != null && e.sl >= 0 && e.n.length) {
+      const s0 = e.n[0][0], ps = arr.open[s0] + e.sl, nsl = ps - E[n[0][0]];
+      if (nsl >= 0) out.sl = nsl + c; else delete out.sl;
+    }
+    events.push(out);
+  }
+  // magyarázat: melyik kottahúr lefogása hány bunddal kerül arrébb (a capóhoz mérten)
+  const ord = (s) => `${RSJ.midiName(arr.open[s])}(${m - s}.)`;
   const sameD = d.every((x) => x === d[0]) && map.every((t, s) => t - s === map[0]);
-  const shifts = !d.some((x) => x) ? [] : sameD ? [`minden lefogás ${d[0] > 0 ? "+" : ""}${d[0]} bund (pl. ${ord(1)} húr 3. bund → ${3 + d[0]}. bund)`]
+  const shifts = !d.some((x) => x) ? [] : sameD ? [`minden lefogás ${d[0] > 0 ? "+" : ""}${d[0]} bund (pl. ${ord(Math.min(1, m - 1))} húr 3. bund → ${3 + d[0]}. bund${c ? " a capótól" : ""})`]
     : d.map((x, s) => {
-        const same = map[s] - s === map[0] - 0 || tun.open.length === m;
-        const target = same ? "" : ` → ${RSJ.midiName(tun.open[map[s]])} húr`;
+        const same = map[s] - s === map[0] || E.length === m;
+        const target = same ? "" : ` → ${RSJ.midiName(T[map[s]])} húr`;
         return x || target ? `${ord(s)} húr${target} ${x > 0 ? "+" : ""}${x} bund` : null;
       }).filter(Boolean);
-  const movedTxt = moved ? ` ${moved} hang (ahol az a húr nem szól elég mélyen) egy mélyebb húrra került.` : "";
-  const used = map[0] === 0 ? "alsó" : map[m - 1] === tun.open.length - 1 ? "felső" : "középső";
-  return {
-    arr: { ...arr, strings: tun.open.length, open: tun.open, capo: 0, tuning: null, events, lowExtra, instName: `${inst.name}, ${tun.name}` },
-    info: (shifts.length ? `Átírva: ${shifts.join(", ")}.` : m === tun.open.length ? "A hangolásod megegyezik a daléval – a lefogások nem változnak."
-      : `A dal a hangszer ${used} ${m} húrjára esik, ugyanazokon a bundokon.`)
-      + movedTxt + (capo ? ` (A capo ${capo} beleszámolva.)` : ""),
-  };
-};
+  const used = map[0] === 0 ? "alsó" : map[m - 1] === E.length - 1 ? "felső" : "középső";
+  const info = (shifts.length ? `Átírva: ${shifts.join(", ")}.` : m === E.length ? "A lefogások (a capóhoz mérten) nem változnak."
+    : `A dal a hangszer ${used} ${m} húrjára esik, ugyanazokon a bundokon.`)
+    + (moved ? ` ${moved} hang egy mélyebb húrra került.` : "");
+  return { events, dropped, info };
+}
+
+/* ukulele: a hangok oktávval feljebb/lejjebb kerülnek a hangszer hangterjedelmébe (a hangnév marad),
+   hangonként a kéz helyéhez legközelebbi húrra; akkordból a hangnévben ismétlődők és a 4 húrnál
+   többek kimaradnak */
+function remapUke(arr, T, c) {
+  const E = T.map((o) => o + c), lo = Math.min(...E), hi = Math.max(...E) + 12;
+  const all = [];
+  for (const e of arr.events) for (const [s, f] of e.n) all.push(notePitch(arr, s, f));
+  let k = 0, best = -1;                                   // egységes oktáveltolás: a legtöbb hang férjen bele
+  for (let sh = -24; sh <= 36; sh += 12) { const cnt = all.filter((p) => p + sh >= lo && p + sh <= hi).length; if (cnt > best) { best = cnt; k = sh; } }
+  let hand = 2, dropped = 0;
+  const events = [];
+  for (const e of arr.events) {
+    const ps = [];
+    for (const [s, f] of e.n) {
+      let p = notePitch(arr, s, f) + k;
+      while (p < lo) p += 12;
+      while (p > hi + 3) p -= 12;
+      if (!ps.includes(p)) ps.push(p); else dropped++;
+    }
+    ps.sort((a, b) => b - a);                             // a legmagasabb hang (dallam) kerül először húrra
+    const used = new Set(), n = [];
+    for (const p of ps) {
+      let bt = -1, bf = 0, bc = 1e9;
+      for (let u = 0; u < E.length; u++) {
+        const fr = p - E[u];
+        if (used.has(u) || fr < 0 || fr + c > 18) continue;
+        const cost = Math.abs((fr ? fr + c : c) - hand) + (fr === 0 ? 0.5 : 0);
+        if (cost < bc) { bc = cost; bt = u; bf = fr; }
+      }
+      if (bt < 0) { dropped++; continue; }
+      used.add(bt);
+      n.push([bt, bf === 0 ? 0 : bf + c]);
+    }
+    if (!n.length) continue;
+    const fr = n.map(([, f]) => f).filter((f) => f > 0);
+    if (fr.length) hand = hand * 0.5 + (fr.reduce((a, b) => a + b, 0) / fr.length) * 0.5;
+    const out = { ...e, n };
+    delete out.sl;                                        // a slide célja ukulelén nem követhető megbízhatóan
+    events.push(out);
+  }
+  const sh = k ? ` A hangok ${Math.abs(k / 12)} oktávval ${k > 0 ? "feljebb" : "lejjebb"} szólnak (a hangnév ugyanaz).` : "";
+  return { events, dropped, info: `Ukulelére átírva: hangonként a kezedhez legközelebbi húrra.${sh}` };
+}
+
 function tunName(open) { return open.map(RSJ.midiName).join(" "); }
 
 /* A választott hangszer (beállításokban, hangszerfajtánként): "g7:b" stb. */
-RSJ.instChoice = function (arr) {
+RSJ.instChoice = function (arr, songId) {
   const v = RSJ.settings.get(RSJ.instKind(arr) === "bass" ? "instBass" : "instGuitar") || "orig";
   const [id, tun] = v.split(":");
-  return { id, tun };
+  const cm = RSJ.settings.get("capo") || {};
+  const cv = songId ? cm[songId + ":" + (id || "orig")] : undefined;     // a capo dalonként és hangszerenként marad meg
+  return { id, tun, capo: cv == null ? null : cv };
 };
+/* a választás egy szövegben (a társaknak küldve): "orig:eb:1" – capo nélkül "orig:eb:" */
+RSJ.insKey = (ch) => `${ch.id}:${ch.tun || ""}:${ch.capo == null ? "" : ch.capo}`;
+RSJ.parseIns = (k) => { const [id, tun, cp] = (k || "orig").split(":"); return { id, tun, capo: cp === "" || cp == null ? null : +cp }; };
 
 /* --- Húrszínek ----------------------------------------------------------------------------------- */
 /* Sorrend: mély E, A, D, G, B, magas e, 7. húr (mély B), 8. húr (mély F#) */

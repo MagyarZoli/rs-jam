@@ -66,8 +66,7 @@
   }
   function insKey() {
     if (!app.song) return "orig";
-    const c = RSJ.instChoice(app.song.chart.arrangements[app.arrIndex]);
-    return c.id + (c.tun ? ":" + c.tun : "");
+    return RSJ.insKey(RSJ.instChoice(app.song.chart.arrangements[app.arrIndex], app.song.id));
   }
   function me() { return { name: myName(), arr: arrLabel(), ai: app.arrIndex, ins: insKey(), has: !!app.song && (!app.hostSong || app.song.id === app.hostSong.id), ready: app.ready }; }
   function syncMe() { if (app.room) app.room.setMe(me()); }
@@ -109,7 +108,7 @@
 
   function makeGame() {
     if (!app.song) { app.game = null; return; }
-    app.game = new RSJ.Game(app.song, app.arrIndex, player, mic, RSJ.instChoice(app.song.chart.arrangements[app.arrIndex]));
+    app.game = new RSJ.Game(app.song, app.arrIndex, player, mic, RSJ.instChoice(app.song.chart.arrangements[app.arrIndex], app.song.id));
     app.game.on("stats", updateHud);
     app.game.on("judge", onJudge);
     fillSections();
@@ -160,8 +159,8 @@
   function fillInstrument() {
     const src = app.song.chart.arrangements[app.arrIndex];
     const list = RSJ.INSTRUMENTS[RSJ.instKind(src)];
-    const ch = RSJ.instChoice(src);
-    const isel = $("#instsel"), tsel = $("#tunsel");
+    const ch = RSJ.instChoice(src, app.song.id);
+    const isel = $("#instsel"), tsel = $("#tunsel"), csel = $("#caposel");
     isel.textContent = "";
     for (const it of list) isel.append(el("option", { value: it.id, selected: it.id === ch.id,
       text: it.id === "orig" ? `${it.name} (a dal: ${RSJ.tuningName(src)})` : it.name }));
@@ -169,19 +168,33 @@
     tsel.textContent = "";
     tsel.hidden = false;
     for (const t of inst.tunings) tsel.append(el("option", { value: t.id, text: t.name, selected: t.id === (ch.tun || inst.def) }));
+    // capo: dalonként megjegyezve; alapból a dal hangolásánál a dal capója, egyébként nincs
+    const tunId = (inst.tunings.find((t) => t.id === ch.tun) || inst.tunings.find((t) => t.id === inst.def)).id;
+    const defCapo = tunId === "song" ? src.capo || 0 : 0;
+    const cur = ch.capo == null ? defCapo : ch.capo;
+    csel.textContent = "";
+    for (let k = 0; k <= 12; k++) csel.append(el("option", { value: k, selected: k === cur,
+      text: (k ? `Capo: ${k}. bund` : "Capo nélkül") + (k === defCapo && ch.capo == null && tunId === "song" && k ? " (a dal szerint)" : "") }));
     const g = app.game;
     const info = $("#l-inst");
     const songTun = inst.id === "orig" && (ch.tun || inst.def) === "song";
-    info.textContent = songTun ? "Hangold a hangszert a dal hangolására (Hangoló), vagy válaszd ki a saját hangolásodat – akkor a lefogások átkerülnek." : g ? g.instInfo : "";
+    info.textContent = songTun && !(g && g.instInfo) ? "Hangold a hangszert a dal hangolására (Hangoló), vagy válaszd ki a saját hangolásodat – akkor a lefogások átkerülnek." : g ? g.instInfo : "";
     info.style.color = g && !g.instOk ? "var(--red)" : "";
   }
   function setInstrument() {
     const src = app.song.chart.arrangements[app.arrIndex];
     const id = $("#instsel").value;
     const inst = RSJ.INSTRUMENTS[RSJ.instKind(src)].find((x) => x.id === id);
-    const prev = RSJ.instChoice(src);
+    const prev = RSJ.instChoice(src, app.song.id);
     const tun = prev.id === id && $("#tunsel").value ? $("#tunsel").value : inst.def;
     RSJ.settings.set(RSJ.instKind(src) === "bass" ? "instBass" : "instGuitar", id + (tun ? ":" + tun : ""));
+    makeGame(); fillLobby(); syncMe();
+  }
+  function setCapo() {
+    const src = app.song.chart.arrangements[app.arrIndex];
+    const cm = { ...(RSJ.settings.get("capo") || {}) };
+    cm[app.song.id + ":" + RSJ.instChoice(src).id] = +$("#caposel").value;
+    RSJ.settings.set("capo", cm);
     makeGame(); fillLobby(); syncMe();
   }
 
@@ -333,9 +346,9 @@
       if (key !== v.key) {                       // a társ sávja az ő hangszerére átírva
         v.key = key; v.j = ""; v.judged = [];
         if (key) {
-          const [iid, itun] = ins.split(":");
+          const ic = RSJ.parseIns(ins);
           const src = app.song.chart.arrangements[v.ai];
-          v.arr = RSJ.prepareArrangement(RSJ.remapArrangement(src, iid, itun).arr || src);
+          v.arr = RSJ.prepareArrangement(RSJ.remapArrangement(src, ic.id, ic.tun, ic.capo).arr || src);
         } else v.arr = null;
       }
       v.msg.hidden = !!v.arr;
@@ -580,8 +593,7 @@
     app.arrIndex = +e.target.value;
     S.set("lastArr", app.song.arrs[app.arrIndex].type);
     makeGame(); fillLobby(); syncMe();
-  }
-);
+  });
   $("#start").addEventListener("click", () => startAt(0, true));
   $("#ready").addEventListener("click", async () => { await RSJ.ensureAudio(); app.ready = !app.ready; fillLobby(); syncMe(); });
   $("#pp").addEventListener("click", () => {
@@ -625,6 +637,7 @@
   $("#dev").addEventListener("change", async (e) => { S.set("inputId", e.target.value); if (mic.active) { mic.stop(); await toggleMic(); } });
   $("#instsel").addEventListener("change", setInstrument);
   $("#tunsel").addEventListener("change", setInstrument);
+  $("#caposel").addEventListener("change", setCapo);
   $("#ampon").addEventListener("change", (e) => { S.set("ampOn", e.target.checked); setAmp(); });
   $("#ampmode").addEventListener("change", (e) => { S.set("ampMode", e.target.value); updateTone(true); });
   $("#ampvol").addEventListener("input", (e) => { S.set("ampVol", +e.target.value); amp.setVolume(+e.target.value); });

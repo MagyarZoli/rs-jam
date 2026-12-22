@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RS Jam</title>
-<link rel="stylesheet" href="vendor/fonts.css?v=0.10.0">
+<link rel="stylesheet" href="vendor/fonts.css?v=0.11.0">
 <style>
   :root {
     --stage: #17161c;
@@ -238,7 +238,7 @@
 
 <main>
   <aside class="drawer" id="drawer" aria-label="Menü">
-    <div class="dhead"><h2>Menü <small id="ver" style="font:500 12px Barlow,sans-serif;color:var(--muted)">v0.10.0</small></h2><button id="drawerclose" aria-label="Menü bezárása">Bezárás</button></div>
+    <div class="dhead"><h2>Menü <small id="ver" style="font:500 12px Barlow,sans-serif;color:var(--muted)">v0.11.0</small></h2><button id="drawerclose" aria-label="Menü bezárása">Bezárás</button></div>
     <section class="roomsec">
       <h2>Közös játék</h2>
       <div id="lobby-out">
@@ -300,6 +300,7 @@
         <div class="field" style="margin-top:12px">
           <label for="instsel">A hangszered és a hangolása</label>
           <div class="row"><select id="instsel"></select><select id="tunsel"></select></div>
+          <div class="row" style="margin-top:6px"><select id="caposel" aria-label="Capo"></select></div>
           <p class="hint" id="l-inst"></p>
         </div>
         <p class="hint" id="l-tone" hidden></p>
@@ -384,20 +385,20 @@
   </div>
 </dialog>
 
-<script src="vendor/jszip.min.js?v=0.10.0"></script>  <!-- JSZip 3.10.1 (MIT) -->
-<script src="vendor/peerjs.min.js?v=0.10.0"></script>  <!-- PeerJS 1.5.4 (MIT) -->
-<script src="js/core.js?v=0.10.0"></script>
-<script src="js/instrument.js?v=0.10.0"></script>
-<script src="js/library.js?v=0.10.0"></script>
-<script src="js/player.js?v=0.10.0"></script>
-<script src="js/mic.js?v=0.10.0"></script>
-<script src="js/judge.js?v=0.10.0"></script>
-<script src="js/highway.js?v=0.10.0"></script>
-<script src="js/game.js?v=0.10.0"></script>
-<script src="js/net.js?v=0.10.0"></script>
-<script src="js/amp.js?v=0.10.0"></script>
-<script src="js/songlist.js?v=0.10.0"></script>
-<script src="js/tools.js?v=0.10.0"></script>
-<script src="js/app.js?v=0.10.0"></script>
+<script src="vendor/jszip.min.js?v=0.11.0"></script>  <!-- JSZip 3.10.1 (MIT) -->
+<script src="vendor/peerjs.min.js?v=0.11.0"></script>  <!-- PeerJS 1.5.4 (MIT) -->
+<script src="js/core.js?v=0.11.0"></script>
+<script src="js/instrument.js?v=0.11.0"></script>
+<script src="js/library.js?v=0.11.0"></script>
+<script src="js/player.js?v=0.11.0"></script>
+<script src="js/mic.js?v=0.11.0"></script>
+<script src="js/judge.js?v=0.11.0"></script>
+<script src="js/highway.js?v=0.11.0"></script>
+<script src="js/game.js?v=0.11.0"></script>
+<script src="js/net.js?v=0.11.0"></script>
+<script src="js/amp.js?v=0.11.0"></script>
+<script src="js/songlist.js?v=0.11.0"></script>
+<script src="js/tools.js?v=0.11.0"></script>
+<script src="js/app.js?v=0.11.0"></script>
 </body>
 </html>
