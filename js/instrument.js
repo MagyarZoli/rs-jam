@@ -135,14 +135,16 @@ RSJ.instChoice = function (arr) {
 /* --- Húrszínek ----------------------------------------------------------------------------------- */
 /* Sorrend: mély E, A, D, G, B, magas e, 7. húr (mély B), 8. húr (mély F#) */
 RSJ.PALETTES = {
-  rocksmith: { name: "Rocksmith", c: ["#e5484d", "#f2c230", "#3d8bf2", "#f08a24", "#3fbf6a", "#a95cf2", "#9aa3ad", "#2fc4c4"] },
+  rocksmith: { name: "Rocksmith", c: ["#e5484d", "#e2cb3b", "#3d8bf2", "#f08a24", "#3fbf6a", "#a95cf2", "#2fc4c4", "#c53096"] },
   okabe: { name: "Színtévesztő-barát", c: ["#d55e00", "#f0e442", "#0072b2", "#e69f00", "#009e73", "#cc79a7", "#56b4e9", "#bbbbbb"] },
   neon: { name: "Neon", c: ["#ff3b6b", "#ffe14d", "#3bc8ff", "#ff9a3b", "#5cff8a", "#c77dff", "#e6e6e6", "#00e5c3"] },
   pastel: { name: "Pasztell", c: ["#e88a8a", "#e8d48a", "#8ab4e8", "#e8b08a", "#94d6a4", "#c3a2e0", "#b8bec6", "#8fd3d0"] },
 };
 RSJ.ROLE_NAMES = ["Mély E (6.)", "A (5.)", "D (4.)", "G (3.)", "B (2.)", "Magas e (1.)", "7. húr (mély B)", "8. húr (mély F#)"];
+const OLD_ROCKSMITH = "#e5484d,#f2c230,#3d8bf2,#f08a24,#3fbf6a,#a95cf2,#9aa3ad,#2fc4c4";   // 0.8.0-ig
 RSJ.palette = function () {
-  const p = RSJ.settings.get("palette");
+  let p = RSJ.settings.get("palette");
+  if (Array.isArray(p) && p.join() === OLD_ROCKSMITH) { p = null; RSJ.settings.set("palette", null); }  // a régi alapot az újra cseréli
   return Array.isArray(p) && p.length === 8 ? p : RSJ.PALETTES.rocksmith.c;
 };
 /* a húr „szerepe” a 6 húros gitárhoz mérten: 0 = mély E … 5 = magas e, 6/7 = plusz mély húrok */

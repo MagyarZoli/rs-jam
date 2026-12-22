@@ -61,23 +61,47 @@ RSJ.Highway = class {
     this.flash.push({ s, f: f || 0, ok, perfect: !!perfect, t0: performance.now(), sparks });
   }
 
-  /* a kéz helye: a következő hangok bundtartománya → kamera és kiemelt bundok */
+  /* Kamera és kéz helye.
+     - A kéz helye (kiemelt bundok): a most következő hangok bundjai.
+     - A kamera (látott bundtartomány): a most következő ÉS a még nem látható, közelgő hangok
+       bundjainak uniója – a láthatár mögé is 1,2 mp-et előre néz. Ha messze lévő rész jön (pl. 1–4
+       után 12–17), a kamera már akkor kinagyít az egészre (1–17), amikor az új hangok még nem
+       látszanak; majd amikor a régiek elfogytak, ránagyít az újra.
+     A mozgás csillapított rugó (lassan indul, lassan áll meg), nem ugrik. */
   _follow(evs, now) {
-    const i0 = RSJ.lowerBound(evs, now - 0.1);
-    let lo = 99, hi = -1;
-    for (let i = i0; i < evs.length && evs[i].t < now + this.look * 0.75; i++)
-      for (const nt of evs[i].notes) if (nt.f > 0) { lo = Math.min(lo, nt.f - 1); hi = Math.max(hi, nt.f); }
     const t = performance.now(), dtf = Math.min(0.1, (t - this._lastT) / 1000);
     this._lastT = t;
     this._dtf = dtf;
-    if (hi < 0) { if (this.cam) return; lo = 0; hi = 4; }
-    if (hi - lo < 4) hi = lo + 4;
-    const span = Math.max(8, Math.min(18, hi - lo + 5));
-    const x = Math.max((lo + hi) / 2, span / 2 - 0.6);
-    if (!this.cam) { this.cam = { x, span, lo, hi }; return; }
-    const a = 1 - Math.exp(-dtf * 3.5);
-    const c = this.cam;
-    c.x += (x - c.x) * a; c.span += (span - c.span) * a; c.lo += (lo - c.lo) * a; c.hi += (hi - c.hi) * a;
+    const range = (t0, t1) => {
+      let lo = 99, hi = -1;
+      for (let i = Math.max(0, RSJ.lowerBound(evs, t0 - 4)); i < evs.length && evs[i].t < t1; i++) {
+        const e = evs[i];
+        if (e.t < t0 && !(e.end > t0)) continue;       // elmúlt (és már nem is szól)
+        for (const nt of e.notes) if (nt.f > 0) { lo = Math.min(lo, nt.f - 1); hi = Math.max(hi, nt.f); }
+      }
+      return hi < 0 ? null : { lo, hi: Math.max(hi, lo + 4) };
+    };
+    const hand = range(now - 0.1, now + this.look * 0.45);
+    const view = range(now - 0.1, now + this.look + 1.2);
+    const tgt = this._tgt || { x: 2.5, span: 9, lo: 0, hi: 4 };
+    if (view) {
+      const span = Math.max(8, Math.min(25, view.hi - view.lo + 4));
+      tgt.span = span;
+      tgt.x = Math.max((view.lo + view.hi) / 2, span / 2 - 0.6);
+    }
+    const hd = hand || view;
+    if (hd) { tgt.lo = hd.lo; tgt.hi = hd.hi; }
+    this._tgt = tgt;
+    const jump = this._lastNow != null && Math.abs(now - this._lastNow) > 1.5;   // ugrás/újraindítás: azonnal
+    this._lastNow = now;
+    if (!this.cam || jump) { this.cam = { ...tgt }; this._vel = { x: 0, span: 0, lo: 0, hi: 0 }; return; }
+    // csillapított rugó (kritikus csillapítás): kb. 0,8 mp alatt simán beáll
+    const K = 9, C = 2 * Math.sqrt(K);
+    for (const k of ["x", "span", "lo", "hi"]) {
+      const v = this._vel[k] + (K * (tgt[k] - this.cam[k]) - C * this._vel[k]) * dtf;
+      this._vel[k] = v;
+      this.cam[k] += v * dtf;
+    }
   }
 
   font(px, w, fam) { return `${w} ${Math.max(7, Math.round(px))}px ${fam === "d" ? '"Big Shoulders Display", Barlow' : "Barlow, system-ui"}, sans-serif`; }
@@ -333,7 +357,7 @@ RSJ.Highway = class {
         c.beginPath(); c.moveTo(p.x, p.y + ghF / 2); c.lineTo(pf.x, yEnd); c.stroke();
         c.globalAlpha = fade;
       }
-      this._gem(g, ev, p.x, p.y, gw, ghF, col, q, missed);
+      this._gem(g, ev, p.x, p.y, gw, ghF, col, q, missed, RSJ.stringColor(this.arr, nt.s));
       if (q > 0.2 && pf.y < this.yTop - 6) {          // bundszám a padlón (a gem alatt), a fogólap előtt
         c.fillStyle = missed ? "rgba(160,156,166,0.6)" : chord ? "#f2b84b" : "#ede6d6";
         c.font = this.font(30 * q * g.k + 3, 700, "d"); c.textAlign = "center";
@@ -344,10 +368,11 @@ RSJ.Highway = class {
   }
 
   /* Egy lefogott hang („gem”) a technikája szerinti jellel – a Rocksmith jelölései szerint:
-     palm mute: sötét ×; tompított (fret hand mute): szürke téglalap fehér ×-szel; hammer-on: ▼;
-     pull-off: ▲; flageolett: céltábla; pinch harmonic: egymásba írt ellipszisek; accent: izzó
-     keret; tapping: kettős, megdöntött keret; slap / pop: megdöntött hang ✓ / ∧ jellel. */
-  _gem(g, ev, x, y, w, h, col, q, missed) {
+     palm mute: ×; tompított (fret hand mute): szürke téglalap ×-szel; hammer-on: ▼; pull-off: ▲;
+     flageolett: céltábla; pinch harmonic: egymásba írt ellipszisek; slap / pop: megdöntött hang ✓ / ∧
+     jellel; tapping: V; accent: izzó, vastag keret.
+     A jelek nagyobbak a téglalapnál, a szélük a húr színe, a közepük fehér (palm mute-nál fekete). */
+  _gem(g, ev, x, y, w, h, col, q, missed, scol) {
     const c = this.cx, lw = Math.max(1, 1.6 * q * g.k + 0.4);
     const tilt = ev.sp ? -0.32 : ev.pp ? 0.32 : 0;
     c.save();
@@ -359,41 +384,54 @@ RSJ.Highway = class {
     c.shadowBlur = 0;
     c.strokeStyle = missed ? "rgba(140,136,146,0.6)" : ev.ac ? "#fffaf0" : "rgba(255,250,240,0.75)";
     c.lineWidth = ev.ac ? lw * 2 : lw; c.stroke();
-    if (ev.tap && !missed) {                           // tapping: kettős, megdöntött keret
-      c.save(); c.rotate(-0.28); c.strokeStyle = col; c.lineWidth = lw * 1.4;
-      this._rr(-w * 0.55, -h * 0.62, w * 1.1, h * 1.24, h * 0.3); c.stroke(); c.restore();
-    }
     if (q > 0.16) {
-      const mk = missed ? "rgba(200,196,206,0.6)" : "rgba(255,246,240,0.95)";
-      const r = Math.min(w, h) * 0.36;
-      c.lineWidth = Math.max(1.2, 2.4 * q * g.k);
-      if (ev.x) {                                      // tompított: fehér ×
-        c.strokeStyle = "#fffaf0"; c.lineWidth = Math.max(1.5, 3 * q * g.k);
-        c.beginPath(); c.moveTo(-r * 1.2, -r); c.lineTo(r * 1.2, r); c.moveTo(r * 1.2, -r); c.lineTo(-r * 1.2, r); c.stroke();
-      } else if (ev.pm) {
-        this._markPM(0, 0, w, h, q, col);
-      }
+      // a technika jele nagyobb, mint a hang téglalapja; a széle a húr színe, a közepe fehér
+      // (palm mute-nál fekete) – így a téglalapon kívül is jól látszik, melyik húron van
+      const edge = missed ? "#56525e" : scol || col;
+      const mid = missed ? "rgba(200,196,206,0.85)" : "#fffaf0";
+      const H = h, L = Math.max(3, H * 0.42);
+      if (ev.x) this._markX(0, 0, w, h, edge, mid);                 // tompított: fehér közepű ×
+      else if (ev.pm) this._markPM(0, 0, w, h, q, edge);
       if (ev.ho || ev.po) {                            // ▼ hammer-on, ▲ pull-off
-        c.fillStyle = mk; c.beginPath();
         const s = ev.ho ? 1 : -1;
-        c.moveTo(-r, -s * r * 0.8); c.lineTo(r, -s * r * 0.8); c.lineTo(0, s * r * 0.9); c.closePath(); c.fill();
+        this._icon(() => { c.moveTo(-0.66 * H, -s * 0.62 * H); c.lineTo(0.66 * H, -s * 0.62 * H); c.lineTo(0, s * 0.72 * H); c.closePath(); }, "fill", edge, mid, L * 0.7);
       }
       if (ev.h) {                                      // flageolett: céltábla
-        c.strokeStyle = mk; c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.stroke();
-        c.fillStyle = mk; c.beginPath(); c.arc(0, 0, r * 0.38, 0, Math.PI * 2); c.fill();
+        this._icon(() => c.arc(0, 0, 0.62 * H, 0, Math.PI * 2), "line", edge, mid, L * 0.8);
+        this._icon(() => c.arc(0, 0, 0.2 * H, 0, Math.PI * 2), "fill", edge, mid, L * 0.5);
       }
       if (ev.ph) {                                     // pinch harmonic: egymásba írt ellipszisek
-        c.strokeStyle = mk;
-        for (const k of [1, 0.66, 0.33]) { c.beginPath(); c.ellipse(0, 0, w * 0.4 * k, h * 0.36 * k, 0, 0, Math.PI * 2); c.stroke(); }
+        this._icon(() => c.ellipse(0, 0, 0.6 * w, 0.78 * H, 0, 0, Math.PI * 2), "line", edge, mid, L * 0.7);
+        this._icon(() => c.ellipse(0, 0, 0.36 * w, 0.46 * H, 0, 0, Math.PI * 2), "line", edge, mid, L * 0.7);
+        this._icon(() => c.ellipse(0, 0, 0.13 * w, 0.17 * H, 0, 0, Math.PI * 2), "fill", edge, mid, L * 0.4);
       }
-      if (ev.sp || ev.pp) {                            // slap ✓, pop ∧
-        c.strokeStyle = mk; c.beginPath();
-        if (ev.sp) { c.moveTo(-r, 0); c.lineTo(-r * 0.2, r * 0.7); c.lineTo(r * 1.1, -r * 0.7); }
-        else { c.moveTo(-r, r * 0.6); c.lineTo(0, -r * 0.7); c.lineTo(r, r * 0.6); }
-        c.stroke();
-      }
+      if (ev.tap) this._icon(() => { c.moveTo(-0.8 * H, -0.7 * H); c.lineTo(0, 0.72 * H); c.lineTo(0.8 * H, -0.7 * H); }, "line", edge, mid, L);  // tap: V
+      if (ev.sp) this._icon(() => { c.moveTo(-0.7 * H, 0); c.lineTo(-0.15 * H, 0.6 * H); c.lineTo(0.85 * H, -0.7 * H); }, "line", edge, mid, L);   // slap ✓
+      if (ev.pp) this._icon(() => { c.moveTo(-0.75 * H, 0.55 * H); c.lineTo(0, -0.7 * H); c.lineTo(0.75 * H, 0.55 * H); }, "line", edge, mid, L); // pop ∧
     }
     c.restore();
+  }
+
+  /* jel rajzolása kétszer: vastagon a húr színével (szél), rá vékonyabban / kitöltve a közép */
+  _icon(path, mode, edge, mid, lw) {
+    const c = this.cx;
+    c.save();
+    c.lineCap = "round"; c.lineJoin = "round";
+    c.beginPath(); path();
+    if (mode === "fill") {
+      c.strokeStyle = edge; c.lineWidth = lw; c.stroke();
+      c.fillStyle = mid; c.fill();
+    } else {
+      c.strokeStyle = edge; c.lineWidth = lw; c.stroke();
+      c.strokeStyle = mid; c.lineWidth = lw * 0.45; c.stroke();
+    }
+    c.restore();
+  }
+
+  /* tompított (fret hand mute): nagy ×, a széle a húr színe, a közepe fehér */
+  _markX(x, y, w, h, edge, mid) {
+    const rx = w * 0.62, ry = h * 0.95, lw = Math.max(3, Math.min(w, h) * 0.42);
+    this._icon(() => { const c = this.cx; c.moveTo(x - rx, y - ry); c.lineTo(x + rx, y + ry); c.moveTo(x + rx, y - ry); c.lineTo(x - rx, y + ry); }, "line", edge, mid, lw);
   }
 
   /* palm mute: a hangnál nagyobb ×, a széle a hang színe, a közepe fekete */

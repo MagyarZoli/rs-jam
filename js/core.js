@@ -28,7 +28,7 @@ RSJ.Emitter = class {
 
 /* Húrszínek (Rocksmith-hagyomány): mély E piros, A sárga, D kék, G narancs, B zöld, magas e lila.
    A játék a beállítható palettát használja (instrument.js: RSJ.stringColor). */
-RSJ.STRING_COLORS = ["#e5484d", "#f2c230", "#3d8bf2", "#f08a24", "#3fbf6a", "#a95cf2"];
+RSJ.STRING_COLORS = ["#e5484d", "#e2cb3b", "#3d8bf2", "#f08a24", "#3fbf6a", "#a95cf2"];
 RSJ.NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 RSJ.midiName = (m) => RSJ.NOTE_NAMES[((Math.round(m) % 12) + 12) % 12];
 RSJ.midiHz = (m, cents = 0) => 440 * Math.pow(2, (m - 69) / 12 + cents / 1200);
