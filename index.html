@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RS Jam</title>
-<link rel="stylesheet" href="vendor/fonts.css">
+<link rel="stylesheet" href="vendor/fonts.css?v=0.9.0">
 <style>
   :root {
     --stage: #17161c;
@@ -62,9 +62,9 @@
   main { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
 
   /* menü: lenyíló oldalpanel (közös játék, dalok) – játék közben rejtve */
-  .drawer { position: fixed; left: 0; top: 58px; bottom: 58px; width: min(340px, 92vw); z-index: 6;
+  .drawer { position: fixed; left: 0; top: 58px; bottom: 58px; width: min(400px, 94vw); z-index: 6;
     background: var(--tolex); border-right: 2px solid #0d0c10; box-shadow: 12px 0 30px rgba(0,0,0,.45);
-    overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 18px;
+    overflow: hidden; padding: 14px; display: flex; flex-direction: column; gap: 16px;
     transform: translateX(-105%); transition: transform .18s ease-out; visibility: hidden; }
   .drawer.open { transform: none; visibility: visible; }
   .drawer .dhead { display: flex; justify-content: space-between; align-items: center; }
@@ -76,17 +76,54 @@
   .row > * { flex: 1; }
   .row > button { flex: none; }
 
-  .drop { display: block; cursor: pointer; border: 1.5px dashed var(--seam); border-radius: var(--radius-panel); padding: 12px; text-align: center; color: var(--muted); }
-  .drop.over { border-color: var(--lamp); color: var(--paper); }
-  .songs { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; }
-  .songs li {
-    padding: 8px 10px; border-left: 3px solid transparent; cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 2px 8px;
-  }
+  /* dalok: csak a dallista görget, a menü többi része helyben marad */
+  .roomsec h2 { margin-bottom: 6px; }
+  .lib { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+  .lib h2 { margin: 0; }
+  .libhead { display: flex; justify-content: space-between; align-items: center; }
+  .addbtn { cursor: pointer; background: var(--teal); border: 1px solid var(--teal-hi); border-radius: var(--radius-ctl); padding: 5px 10px; font-weight: 600; font-size: 14px; }
+  .addbtn:hover { background: var(--teal-hi); }
+  .drawer.over { box-shadow: inset 0 0 0 2px var(--lamp), 12px 0 30px rgba(0,0,0,.45); }
+  button.mini { padding: 3px 8px; font-size: 13px; }
+  .plhead { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 13px; }
+  .plist { list-style: none; margin: 0; padding: 0; max-height: calc(5 * 30px + 2px); overflow: auto; flex: none;
+    border: 1px solid var(--seam); border-radius: var(--radius-ctl); background: var(--stage); }
+  .plist li { height: 30px; display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; gap: 4px; padding: 0 6px 0 10px;
+    cursor: pointer; border-left: 3px solid transparent; }
+  .plist li:hover { background: var(--tolex-2); }
+  .plist li.sel { border-left-color: var(--lamp); background: var(--tolex-2); }
+  .plist .pn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-size: 14px; }
+  .plist .pc { color: var(--muted); font-size: 12px; }
+  .plist button { background: none; border: none; color: var(--muted); padding: 2px 5px; font-size: 13px; }
+  .plist button:hover { color: var(--paper); }
+  .plist input { width: 100%; padding: 3px 6px; font-size: 14px; }
+  .searchrow { display: flex; gap: 6px; }
+  .searchrow select { flex: 1; }
+  #search { width: 100%; }
+  .songs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; }
+  .songs li { padding: 6px 6px; border-left: 3px solid transparent; cursor: pointer; display: grid;
+    grid-template-columns: 48px 1fr auto; gap: 2px 10px; align-items: center; }
   .songs li:hover { background: var(--tolex-2); }
   .songs li.sel { border-left-color: var(--lamp); background: var(--tolex-2); }
-  .songs .t { font-weight: 600; }
-  .songs .a, .songs .d { color: var(--muted); font-size: 13px; }
-  .songs .x { grid-row: span 2; align-self: center; background: none; border: none; color: var(--muted); padding: 2px 6px; }
+  .songs li.hint { display: block; cursor: default; }
+  .cover { position: relative; width: 48px; height: 48px; border-radius: 4px; overflow: hidden; background: var(--seam);
+    display: flex; align-items: center; justify-content: center; font: 800 18px "Big Shoulders Display", sans-serif; color: rgba(255,255,255,.85); }
+  .cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cover button { position: absolute; inset: 0; border: none; border-radius: 0; background: rgba(0,0,0,.35); color: #fff; font-size: 18px;
+    opacity: 0; padding: 0; transition: opacity .12s; }
+  .songs li:hover .cover button, .cover button:focus-visible, .cover button.on { opacity: 1; }
+  .cover button.on { background: rgba(46,140,134,.7); }
+  .songs .info { min-width: 0; }
+  .songs .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .songs .a, .songs .d { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .songs .acts { display: flex; flex-direction: column; gap: 2px; }
+  .songs .acts button { background: none; border: none; color: var(--muted); padding: 1px 6px; font-size: 15px; line-height: 1.2; }
+  .songs .acts button:hover { color: var(--paper); }
+  .popmenu { position: fixed; z-index: 20; background: var(--tolex); border: 1px solid var(--seam); border-radius: var(--radius-ctl);
+    box-shadow: 0 8px 24px rgba(0,0,0,.5); padding: 4px; min-width: 190px; max-height: 260px; overflow: auto; }
+  .popmenu button { display: block; width: 100%; text-align: left; background: none; border: none; padding: 6px 10px; font-size: 14px; }
+  .popmenu button:hover { background: var(--tolex-2); }
+  .popmenu .ttl { color: var(--muted); font-size: 12px; padding: 4px 10px; }
   .players { list-style: none; margin: 8px 0 0; padding: 0; }
   .players li { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: center; padding: 5px 0; }
   .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--seam); }
@@ -201,27 +238,33 @@
 
 <main>
   <aside class="drawer" id="drawer" aria-label="Menü">
-    <div class="dhead"><h2>Menü</h2><button id="drawerclose" aria-label="Menü bezárása">Bezárás</button></div>
-    <section>
+    <div class="dhead"><h2>Menü <small id="ver" style="font:500 12px Barlow,sans-serif;color:var(--muted)">v0.9.0</small></h2><button id="drawerclose" aria-label="Menü bezárása">Bezárás</button></div>
+    <section class="roomsec">
       <h2>Közös játék</h2>
-      <div class="field"><input type="text" id="name" style="width:100%" maxlength="24" placeholder="A neved" aria-label="A neved"></div>
       <div id="lobby-out">
-        <div class="row" style="margin-top:8px"><button class="go" id="create">Szoba létrehozása</button></div>
-        <div class="row" style="margin-top:8px"><input type="text" id="joincode" maxlength="5" placeholder="Szobakód" aria-label="Szobakód"><button id="join">Csatlakozás</button></div>
-        <p class="hint">Egyedül is játszhatsz: válassz dalt lent.</p>
+        <div class="row"><input type="text" id="name" maxlength="24" placeholder="A neved" aria-label="A neved"><button class="go" id="create">Szoba létrehozása</button></div>
+        <div class="row" style="margin-top:6px"><input type="text" id="joincode" maxlength="5" placeholder="Szobakód" aria-label="Szobakód"><button id="join">Csatlakozás</button></div>
       </div>
       <div id="lobby-in" hidden>
         <ul class="players" id="players"></ul>
         <div class="row" style="margin-top:8px"><button id="leave">Kilépés a szobából</button></div>
       </div>
     </section>
-    <section>
-      <h2>Dalok</h2>
-      <label class="drop" id="drop">
-        Húzd ide a .rsjam fájlokat, vagy kattints
-        <input type="file" id="files" accept=".rsjam,.zip" multiple hidden>
-      </label>
-      <input type="text" id="search" placeholder="Keresés" aria-label="Keresés a dalok között" style="width:100%;margin-top:8px">
+    <section class="lib">
+      <div class="libhead">
+        <h2>Dalok</h2>
+        <label class="addbtn" id="drop" title="Vagy húzd a .rsjam fájlokat ide, a menübe">Dalok hozzáadása
+          <input type="file" id="files" accept=".rsjam,.zip" multiple hidden></label>
+      </div>
+      <div class="plhead"><span>Lejátszási listák</span><button id="plnew" class="mini">+ Új lista</button></div>
+      <ul class="plist" id="plist" aria-label="Lejátszási listák"></ul>
+      <div class="searchrow">
+        <select id="sfield" aria-label="Mi szerint keres és rendez">
+          <option value="all">Mind</option><option value="artist">Együttes</option><option value="album">Album</option><option value="title">Dal címe</option>
+        </select>
+        <select id="ssort" aria-label="Rendezés"><option value="asc">A–Z</option><option value="desc">Z–A</option></select>
+      </div>
+      <input type="text" id="search" placeholder="Keresés" aria-label="Keresés a dalok között">
       <ul class="songs" id="songs"></ul>
     </section>
   </aside>
@@ -240,7 +283,7 @@
     <div class="overlay" id="ov-empty">
       <div class="card">
         <h1>Válassz egy dalt</h1>
-        <p class="by">A dalcsomagokat (.rsjam) a csomagoló készíti a CDLC-idből és az rs-autochart kimenetéből. Húzd őket a Menü → Dalok mezőbe.</p>
+        <p class="by">A dalcsomagokat (.rsjam) a csomagoló készíti a CDLC-idből és az rs-autochart kimenetéből. Add hozzá őket: Menü → Dalok hozzáadása (vagy húzd őket a menübe).</p>
         <p class="hint">Közös játéknál a host választja a dalt; mindenkinek meg kell lennie ugyanabból a CDLC-ből készült csomagnak.</p>
         <div class="actions"><button id="demo">Kipróbálom a demó dallal</button></div>
       </div>
@@ -255,7 +298,7 @@
           <p class="hint" id="l-tuning"></p>
         </div>
         <div class="field" style="margin-top:12px">
-          <label for="instsel">A hangszered</label>
+          <label for="instsel">A hangszered és a hangolása</label>
           <div class="row"><select id="instsel"></select><select id="tunsel"></select></div>
           <p class="hint" id="l-inst"></p>
         </div>
@@ -331,18 +374,19 @@
   </div>
 </dialog>
 
-<script src="vendor/jszip.min.js"></script>  <!-- JSZip 3.10.1 (MIT) -->
-<script src="vendor/peerjs.min.js"></script>  <!-- PeerJS 1.5.4 (MIT) -->
-<script src="js/core.js"></script>
-<script src="js/instrument.js"></script>
-<script src="js/library.js"></script>
-<script src="js/player.js"></script>
-<script src="js/mic.js"></script>
-<script src="js/judge.js"></script>
-<script src="js/highway.js"></script>
-<script src="js/game.js"></script>
-<script src="js/net.js"></script>
-<script src="js/tools.js"></script>
-<script src="js/app.js"></script>
+<script src="vendor/jszip.min.js?v=0.9.0"></script>  <!-- JSZip 3.10.1 (MIT) -->
+<script src="vendor/peerjs.min.js?v=0.9.0"></script>  <!-- PeerJS 1.5.4 (MIT) -->
+<script src="js/core.js?v=0.9.0"></script>
+<script src="js/instrument.js?v=0.9.0"></script>
+<script src="js/library.js?v=0.9.0"></script>
+<script src="js/player.js?v=0.9.0"></script>
+<script src="js/mic.js?v=0.9.0"></script>
+<script src="js/judge.js?v=0.9.0"></script>
+<script src="js/highway.js?v=0.9.0"></script>
+<script src="js/game.js?v=0.9.0"></script>
+<script src="js/net.js?v=0.9.0"></script>
+<script src="js/songlist.js?v=0.9.0"></script>
+<script src="js/tools.js?v=0.9.0"></script>
+<script src="js/app.js?v=0.9.0"></script>
 </body>
 </html>

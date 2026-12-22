@@ -238,16 +238,15 @@ RSJ.Highway = class {
         c.globalAlpha = 1; continue;
       }
       const col = RSJ.stringColor(this.arr, fl.s);
-      // a bund oszlopa felvillan a fogólapon
-      const x0 = this.P(g, fl.f > 0 ? fl.f - 1 : olo, 0, 0).x, x1 = this.P(g, fl.f > 0 ? fl.f : olo + 4, 0, 0).x;
-      c.globalAlpha = a * 0.35; c.fillStyle = col; c.fillRect(x0, this.yTop, x1 - x0, g.floor0 - this.yTop);
-      // „kipattanó” hang
+      // „kipattanó” hang és táguló keret – a hang alakjával (lekerekített téglalap)
+      const bw = fl.f > 0 ? fw * 0.64 : this.P(g, olo + 4, 0, 0).x - this.P(g, olo, 0, 0).x;
+      const bh = fl.f > 0 ? Math.min(gh * 0.9, Math.max(gh * 0.62, bw * 0.5)) : gh * 0.44;
       c.globalAlpha = a; c.fillStyle = fl.perfect ? "#fffaf0" : col;
-      const sc = 1 + age * 1.2;
-      this._rr(p.x - fw * 0.34 * sc, p.y - gh * 0.33 * sc, fw * 0.68 * sc, gh * 0.66 * sc, gh * 0.2); c.fill();
-      // táguló gyűrű
+      const sc = 1 + age * 0.9;
+      this._rr(p.x - bw / 2 * sc, p.y - bh / 2 * sc, bw * sc, bh * sc, bh * 0.3 * sc); c.fill();
+      const rs = 1.15 + age * 2.4;
       c.strokeStyle = fl.perfect ? "#f2b84b" : col; c.lineWidth = 3 * g.k * a + 1;
-      c.beginPath(); c.ellipse(p.x, p.y, fw * (0.4 + age * 1.6), gh * (0.5 + age * 1.6), 0, 0, Math.PI * 2); c.stroke();
+      this._rr(p.x - bw / 2 * rs, p.y - bh / 2 * rs, bw * rs, bh * rs, bh * 0.3 * rs); c.stroke();
       // szikrák
       c.fillStyle = fl.perfect ? "#f2b84b" : col;
       for (const sp of fl.sparks) {

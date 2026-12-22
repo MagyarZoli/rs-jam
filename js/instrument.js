@@ -13,7 +13,22 @@
 
 RSJ.INSTRUMENTS = {
   guitar: [
-    { id: "orig", n: 0, name: "Eredeti húrszám" },
+    // 6 húros: a dal hangolására hangolva, VAGY a saját hangolásodban – ekkor a lefogások
+    // átkerülnek (pl. E standard dal Eb standard gitáron: minden bund +1; Drop D gitáron a mély
+    // húr +2), áthangolás nélkül
+    { id: "orig", n: 6, name: "6 húros", low: 0, def: "song", tunings: [
+      { id: "song", name: "A dal hangolása (áthangolod a hangszert)" },
+      { id: "e", name: "E standard (E A D G B E)", open: [40, 45, 50, 55, 59, 64] },
+      { id: "eb", name: "Eb standard", open: [39, 44, 49, 54, 58, 63] },
+      { id: "d", name: "D standard", open: [38, 43, 48, 53, 57, 62] },
+      { id: "cs", name: "C# standard", open: [37, 42, 47, 52, 56, 61] },
+      { id: "c", name: "C standard", open: [36, 41, 46, 51, 55, 60] },
+      { id: "b6", name: "B standard (B E A D F# B)", open: [35, 40, 45, 50, 54, 59] },
+      { id: "dropd", name: "Drop D (D A D G B E)", open: [38, 45, 50, 55, 59, 64] },
+      { id: "dropcs", name: "Drop C# (C# G# C# F# A# D#)", open: [37, 44, 49, 54, 58, 63] },
+      { id: "dropc", name: "Drop C (C G C F A D)", open: [36, 43, 48, 53, 57, 62] },
+      { id: "dropb", name: "Drop B (B F# B E G# C#)", open: [35, 42, 47, 52, 56, 61] },
+    ] },
     { id: "g7", n: 7, name: "7 húros", low: 1, def: "b", tunings: [
       { id: "b", name: "B standard (B E A D G B E)", open: [35, 40, 45, 50, 55, 59, 64] },
       { id: "a", name: "A standard (A D G C F A D)", open: [33, 38, 43, 48, 53, 57, 62] },
@@ -28,7 +43,15 @@ RSJ.INSTRUMENTS = {
     ] },
   ],
   bass: [
-    { id: "orig", n: 0, name: "Eredeti húrszám" },
+    { id: "orig", n: 4, name: "4 húros", low: 0, def: "song", tunings: [
+      { id: "song", name: "A dal hangolása (áthangolod a hangszert)" },
+      { id: "e", name: "E standard (E A D G)", open: [28, 33, 38, 43] },
+      { id: "eb", name: "Eb standard", open: [27, 32, 37, 42] },
+      { id: "d", name: "D standard", open: [26, 31, 36, 41] },
+      { id: "c", name: "C standard", open: [24, 29, 34, 39] },
+      { id: "dropd", name: "Drop D (D A D G)", open: [26, 33, 38, 43] },
+      { id: "dropc", name: "Drop C (C G C F)", open: [24, 31, 36, 41] },
+    ] },
     { id: "b5", n: 5, name: "5 húros", low: 1, def: "std", tunings: [
       { id: "std", name: "B E A D G", open: [23, 28, 33, 38, 43] },
       { id: "high", name: "E A D G C (magas C)", open: [28, 33, 38, 43, 48], low: 0 },
@@ -73,8 +96,8 @@ function assignStrings(srcOpen, frets, dstOpen) {
 RSJ.remapArrangement = function (arr, instId, tuningId) {
   const kind = RSJ.instKind(arr);
   const inst = RSJ.INSTRUMENTS[kind].find((x) => x.id === instId);
-  if (!inst || !inst.n) return { arr: { ...arr, lowExtra: 0 }, info: "" };
-  const tun = inst.tunings.find((t) => t.id === tuningId) || inst.tunings.find((t) => t.id === inst.def);
+  const tun = inst && (inst.tunings.find((t) => t.id === tuningId) || inst.tunings.find((t) => t.id === inst.def));
+  if (!inst || !tun || tun.id === "song") return { arr: { ...arr, lowExtra: 0 }, info: "" };
   const capo = arr.capo || 0, m = arr.strings;
   if (tun.id === "auto") {
     const extraHigh = inst.n - m - inst.low;
@@ -94,7 +117,7 @@ RSJ.remapArrangement = function (arr, instId, tuningId) {
     frets[s].push(rf); lowest = Math.min(lowest, src[s] + rf);
   }
   const map = lowest < tun.open[0] ? null : assignStrings(src, frets, tun.open);
-  if (!map) return { arr: null, info: `Ez a dal mélyebb hangot is kér, mint a hangszer legmélyebb húrja (${tun.name}). Válaszd „A dalhoz igazítva” hangolást.` };
+  if (!map) return { arr: null, info: `Ez a dal mélyebb hangot is kér, mint a hangszer legmélyebb húrja (${tun.name}). ${inst.tunings.some((t) => t.id === "auto") ? "Válaszd „A dalhoz igazítva” hangolást." : "Hangold át a hangszert a dal hangolására (első lehetőség), vagy válassz mélyebb hangolást."}` };
   const d = map.map((t, s) => src[s] - tun.open[t]);
   let moved = 0;
   const events = arr.events.map((e) => {
@@ -114,12 +137,21 @@ RSJ.remapArrangement = function (arr, instId, tuningId) {
     return out;
   });
   const lowExtra = tun.low != null ? tun.low : inst.low;
-  const shifts = d.map((x, s) => (x ? `${RSJ.midiName(src[s])} → ${RSJ.midiName(tun.open[map[s]])} húr ${x > 0 ? "+" : ""}${x} bund` : null)).filter(Boolean);
+  // magyarázat: melyik kottahúr lefogása hány bunddal kerül arrébb (és ha másik húrra, melyikre)
+  const ord = (s) => `${RSJ.midiName(src[s] - capo)}(${m - s}.)`;
+  const sameD = d.every((x) => x === d[0]) && map.every((t, s) => t - s === map[0]);
+  const shifts = !d.some((x) => x) ? [] : sameD ? [`minden lefogás ${d[0] > 0 ? "+" : ""}${d[0]} bund (pl. ${ord(1)} húr 3. bund → ${3 + d[0]}. bund)`]
+    : d.map((x, s) => {
+        const same = map[s] - s === map[0] - 0 || tun.open.length === m;
+        const target = same ? "" : ` → ${RSJ.midiName(tun.open[map[s]])} húr`;
+        return x || target ? `${ord(s)} húr${target} ${x > 0 ? "+" : ""}${x} bund` : null;
+      }).filter(Boolean);
   const movedTxt = moved ? ` ${moved} hang (ahol az a húr nem szól elég mélyen) egy mélyebb húrra került.` : "";
   const used = map[0] === 0 ? "alsó" : map[m - 1] === tun.open.length - 1 ? "felső" : "középső";
   return {
     arr: { ...arr, strings: tun.open.length, open: tun.open, capo: 0, tuning: null, events, lowExtra, instName: `${inst.name}, ${tun.name}` },
-    info: (shifts.length ? `Átírva: ${shifts.join(", ")}.` : `A dal a hangszer ${used} ${m} húrjára esik, ugyanazokon a bundokon.`)
+    info: (shifts.length ? `Átírva: ${shifts.join(", ")}.` : m === tun.open.length ? "A hangolásod megegyezik a daléval – a lefogások nem változnak."
+      : `A dal a hangszer ${used} ${m} húrjára esik, ugyanazokon a bundokon.`)
       + movedTxt + (capo ? ` (A capo ${capo} beleszámolva.)` : ""),
   };
 };

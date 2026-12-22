@@ -42,23 +42,13 @@
   function syncMe() { if (app.room) app.room.setMe(me()); }
 
   /* --- könyvtár ----------------------------------------------------------------------------------- */
-  function renderLibrary() {
-    const q = $("#search").value.trim().toLowerCase();
-    const ul = $("#songs"); ul.textContent = "";
-    const songs = lib.list().filter((s) => !q || (s.title + " " + s.artist).toLowerCase().includes(q));
-    if (!songs.length) ul.append(el("li", { class: "hint", style: "cursor:default", text: lib.list().length ? "Nincs találat." : "Még nincs dal a könyvtárban." }));
-    for (const s of songs) {
-      const kinds = s.arrs.map((a) => RSJ.TYPE_NAMES[a.type] || a.type).filter((v, i, a) => a.indexOf(v) === i).join(", ");
-      const li = el("li", { class: app.song && app.song.id === s.id ? "sel" : "", tabindex: 0 },
-        el("div", { class: "t", text: s.title }),
-        el("button", { class: "x", title: "Törlés a könyvtárból", "aria-label": `${s.title} törlése`, onclick: async (e) => { e.stopPropagation(); await lib.remove(s.id); } }, "×"),
-        el("div", { class: "a", text: `${s.artist || "–"} · ${RSJ.fmtTime(s.duration)} · ${kinds}` }));
-      const pick = () => { if (isCtl()) selectSong(s.id); else toast("A dalt a host választja."); };
-      li.addEventListener("click", pick);
-      li.addEventListener("keydown", (e) => { if (e.key === "Enter") pick(); });
-      ul.append(li);
-    }
-  }
+  /* a dallista (lejátszási listák, keresés, borítók, belehallgatás): songlist.js */
+  const songList = new RSJ.SongList({
+    lib, toast,
+    currentId: () => (app.song ? app.song.id : null),
+    onPick: (id) => { if (isCtl()) selectSong(id); else toast("A dalt a host választja."); },
+  });
+  function renderLibrary() { songList.render(); }
 
   async function importFiles(files) {
     let ok = 0;
@@ -96,6 +86,7 @@
   }
 
   async function selectSong(id) {
+    songList.stopPreview();
     await RSJ.ensureAudio();
     if (!(await loadSong(id))) return;
     setDrawer(false);
@@ -115,7 +106,7 @@
       $("#arrsel").disabled = true;
       $("#l-tuning").textContent = "";
       $("#l-missing").hidden = false;
-      $("#l-missing").textContent = "Ez a dal nincs meg nálad. Készítsd el ugyanabból a CDLC-ből a csomagolóval (rsjam-pack), és húzd a Menü → Dalok mezőbe – utána itt választhatsz sávot.";
+      $("#l-missing").textContent = "Ez a dal nincs meg nálad. Készítsd el ugyanabból a CDLC-ből a csomagolóval (rsjam-pack), és add hozzá (Menü → Dalok hozzáadása) – utána itt választhatsz sávot.";
     } else if (s) {
       $("#l-title").textContent = s.title;
       $("#l-by").textContent = [s.artist, s.album].filter(Boolean).join(" · ");
@@ -141,14 +132,15 @@
     const isel = $("#instsel"), tsel = $("#tunsel");
     isel.textContent = "";
     for (const it of list) isel.append(el("option", { value: it.id, selected: it.id === ch.id,
-      text: it.n ? it.name : `${it.name} (${src.strings} húros, ${RSJ.tuningName(src)})` }));
+      text: it.id === "orig" ? `${it.name} (a dal: ${RSJ.tuningName(src)})` : it.name }));
     const inst = list.find((x) => x.id === ch.id) || list[0];
     tsel.textContent = "";
-    tsel.hidden = !inst.n;
-    if (inst.n) for (const t of inst.tunings) tsel.append(el("option", { value: t.id, text: t.name, selected: t.id === (ch.tun || inst.def) }));
+    tsel.hidden = false;
+    for (const t of inst.tunings) tsel.append(el("option", { value: t.id, text: t.name, selected: t.id === (ch.tun || inst.def) }));
     const g = app.game;
     const info = $("#l-inst");
-    info.textContent = !inst.n ? "Hangold a gitárt a dal hangolására (Hangoló)." : g && !g.instOk ? g.instInfo : (g ? g.instInfo : "");
+    const songTun = inst.id === "orig" && (ch.tun || inst.def) === "song";
+    info.textContent = songTun ? "Hangold a hangszert a dal hangolására (Hangoló), vagy válaszd ki a saját hangolásodat – akkor a lefogások átkerülnek." : g ? g.instInfo : "";
     info.style.color = g && !g.instOk ? "var(--red)" : "";
   }
   function setInstrument() {
@@ -156,7 +148,7 @@
     const id = $("#instsel").value;
     const inst = RSJ.INSTRUMENTS[RSJ.instKind(src)].find((x) => x.id === id);
     const prev = RSJ.instChoice(src);
-    const tun = !inst.n ? "" : prev.id === id && $("#tunsel").value ? $("#tunsel").value : inst.def;
+    const tun = prev.id === id && $("#tunsel").value ? $("#tunsel").value : inst.def;
     RSJ.settings.set(RSJ.instKind(src) === "bass" ? "instBass" : "instGuitar", id + (tun ? ":" + tun : ""));
     makeGame(); fillLobby(); syncMe();
   }
@@ -193,6 +185,7 @@
       app.rate = m.rate || 1;
       player.setRate(app.rate);
       if (m.fresh) { app.game.reset(); app.missWhy = {}; }
+      songList.stopPreview(true);
       setDrawer(false);
       app.game.rewindTo(m.pos);
       player.startAt(local, m.pos);
@@ -544,12 +537,10 @@
   $("#name").value = S.get("name");
   $("#name").addEventListener("change", (e) => { S.set("name", e.target.value.trim()); syncMe(); });
   $("#files").addEventListener("change", (e) => { importFiles(Array.from(e.target.files)); e.target.value = ""; });
-  const drop = $("#drop");
+  const drop = $("#drawer");                          // .rsjam fájlok behúzása a menübe
   for (const ev of ["dragenter", "dragover"]) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); });
-  for (const ev of ["dragleave", "drop"]) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); });
+  for (const ev of ["dragleave", "drop"]) drop.addEventListener(ev, (e) => { if (ev === "drop" || e.target === drop) { e.preventDefault(); drop.classList.remove("over"); } });
   drop.addEventListener("drop", (e) => importFiles(Array.from(e.dataTransfer.files)));
-  $("#search").addEventListener("input", renderLibrary);
-  lib.on("change", renderLibrary);
 
   $("#arrsel").addEventListener("change", (e) => {
     app.arrIndex = +e.target.value;

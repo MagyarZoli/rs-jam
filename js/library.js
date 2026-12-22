@@ -52,11 +52,13 @@ RSJ.Library = class extends RSJ.Emitter {
     const af = zip.file(chart.audio || "audio.ogg");
     if (!af) throw new Error(`${file.name}: hiányzik a dalhang`);
     const audio = new Blob([await af.async("arraybuffer")], { type: "audio/ogg" });
+    const cf = chart.cover ? zip.file(chart.cover) : null;      // albumborító (ha a csomagban van)
+    const cover = cf ? new Blob([await cf.async("arraybuffer")], { type: "image/jpeg" }) : null;
     const rec = {
       id: chart.id, title: chart.title || file.name, artist: chart.artist || "", album: chart.album || "",
       duration: chart.duration || 0, added: Date.now(),
       arrs: chart.arrangements.map((a, i) => ({ i, name: a.name, type: a.type, strings: a.strings, tuning: a.tuning, capo: a.capo })),
-      chart, audio,
+      chart, audio, cover,
     };
     this.mem.set(rec.id, rec);
     if (this.db) { try { await this._tx("readwrite", (st) => st.put(rec)); } catch (e) { console.warn(e); } }
