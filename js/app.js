@@ -11,6 +11,37 @@
   const mic = new RSJ.MicInput();
   const hw = new RSJ.Highway($("#hw"));
   const tuner = new RSJ.Tuner(mic);
+  const amp = new RSJ.AmpSim(mic);                     // a gitár hangja a dal erősítőjével (amp.js)
+
+  /* melyik hangzás szóljon most: a dal hangzása (váltásokkal), vagy egy választott alap */
+  let toneKey = null;
+  function currentTone(t) {
+    const mode = S.get("ampMode");
+    const src = app.song ? app.song.chart.arrangements[app.arrIndex] : null;
+    const isBass = !!src && RSJ.instKind(src) === "bass";
+    if (mode !== "auto") return { key: "preset:" + mode, name: RSJ.TONE_PRESETS[mode].name, prof: () => RSJ.presetProfile(mode) };
+    if (!src || !src.tones) return { key: "preset:" + (isBass ? "bass" : "crunch"), name: isBass ? "Basszus" : "Crunch (a dalnak nincs hangzásleírása)", prof: () => RSJ.presetProfile(isBass ? "bass" : "crunch") };
+    const tone = RSJ.toneAt(src.tones, t);
+    return { key: app.song.id + "/" + app.arrIndex + "/" + tone.name, name: tone.name, prof: () => RSJ.toneProfile(tone, isBass) };
+  }
+  function updateTone(force) {
+    const ct = currentTone(app.song ? player.now() : 0);
+    if (!force && ct.key === toneKey) return;
+    toneKey = ct.key;
+    const p = ct.prof();
+    amp.setProfile(p);
+    const el = $("#l-tone");
+    el.hidden = !S.get("ampOn");
+    el.textContent = `Erősítő: ${ct.name} – ${RSJ.toneSummary(p)}`;
+  }
+  async function setAmp() {
+    await amp.enable(S.get("ampOn"));
+    amp.setVolume(S.get("ampVol"));
+    updateTone(true);
+    const lat = amp.latencyMs();
+    $("#amphint").textContent = (lat != null && S.get("ampOn") ? `A böngésző kimenete kb. ${lat} ms-ot késik (ehhez jön a bemenet késése). ` : "")
+      + "Fejhallgatóval használd (hangszóró + mikrofon gerjedhet). Ha a hangkártyád közvetlen monitorozásával hallod a gitárt, azt kapcsold le, különben duplán szól.";
+  }
 
   const app = (RSJ.app = {
     mode: "solo", room: null, song: null, arrIndex: 0, game: null, ready: false,
@@ -83,6 +114,7 @@
     app.game.on("judge", onJudge);
     fillSections();
     updateHud(app.game.stats());
+    if (S.get("ampOn")) updateTone(true);
   }
 
   async function selectSong(id) {
@@ -152,6 +184,7 @@
     RSJ.settings.set(RSJ.instKind(src) === "bass" ? "instBass" : "instGuitar", id + (tun ? ":" + tun : ""));
     makeGame(); fillLobby(); syncMe();
   }
+
 
   function lobbyNote() {
     let note = "";
@@ -492,6 +525,7 @@
     $("#lat").value = S.get("latencyMs"); $("#latv").textContent = S.get("latencyMs");
     $("#nspeed").value = S.get("noteSpeed"); $("#nspeedv").textContent = S.get("noteSpeed").toFixed(1) + "×";
     $("#vol").value = S.get("volume");
+    $("#ampon").checked = S.get("ampOn"); $("#ampmode").value = S.get("ampMode"); $("#ampvol").value = S.get("ampVol");
     $("#lowleft").checked = S.get("lowLeft");
     fillPalette();
     d.showModal();
@@ -546,7 +580,8 @@
     app.arrIndex = +e.target.value;
     S.set("lastArr", app.song.arrs[app.arrIndex].type);
     makeGame(); fillLobby(); syncMe();
-  });
+  }
+);
   $("#start").addEventListener("click", () => startAt(0, true));
   $("#ready").addEventListener("click", async () => { await RSJ.ensureAudio(); app.ready = !app.ready; fillLobby(); syncMe(); });
   $("#pp").addEventListener("click", () => {
@@ -590,6 +625,9 @@
   $("#dev").addEventListener("change", async (e) => { S.set("inputId", e.target.value); if (mic.active) { mic.stop(); await toggleMic(); } });
   $("#instsel").addEventListener("change", setInstrument);
   $("#tunsel").addEventListener("change", setInstrument);
+  $("#ampon").addEventListener("change", (e) => { S.set("ampOn", e.target.checked); setAmp(); });
+  $("#ampmode").addEventListener("change", (e) => { S.set("ampMode", e.target.value); updateTone(true); });
+  $("#ampvol").addEventListener("input", (e) => { S.set("ampVol", +e.target.value); amp.setVolume(+e.target.value); });
   $("#tol").addEventListener("change", (e) => S.set("tolerance", e.target.value));
   $("#sens").addEventListener("input", (e) => { S.set("sensitivity", +e.target.value); $("#sensv").textContent = (+e.target.value).toFixed(2); });
   $("#lat").addEventListener("input", (e) => { S.set("latencyMs", +e.target.value); $("#latv").textContent = e.target.value; });
@@ -618,6 +656,7 @@
     if (!app.game) { hw.cx.clearRect(0, 0, hw.W, hw.H); return; }
     app.game.update();
     const now = player.now();
+    if (S.get("ampOn") && (frame.n = (frame.n || 0) + 1) % 6 === 0) updateTone();   // hangzásváltás a dalban
     if (peers.size) drawPeers(now);
     hw.draw({ arr: app.game.arr, now, beats: app.song.chart.beats || [], sections: app.song.chart.sections,
       judged: app.game.judged, lowLeft: S.get("lowLeft"), speed: S.get("noteSpeed") });
@@ -634,6 +673,7 @@
     renderBoard();
     updateTransport();
     setDrawer(true);                                   // induláskor: válassz dalt / szobát
+    if (S.get("ampOn")) setAmp();
     if (params.get("testmic")) {                       // tesztelés: a „gitár” egy hangfájl
       try {
         const ctx = await RSJ.ensureAudio();

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RS Jam</title>
-<link rel="stylesheet" href="vendor/fonts.css?v=0.9.0">
+<link rel="stylesheet" href="vendor/fonts.css?v=0.10.0">
 <style>
   :root {
     --stage: #17161c;
@@ -238,7 +238,7 @@
 
 <main>
   <aside class="drawer" id="drawer" aria-label="Menü">
-    <div class="dhead"><h2>Menü <small id="ver" style="font:500 12px Barlow,sans-serif;color:var(--muted)">v0.9.0</small></h2><button id="drawerclose" aria-label="Menü bezárása">Bezárás</button></div>
+    <div class="dhead"><h2>Menü <small id="ver" style="font:500 12px Barlow,sans-serif;color:var(--muted)">v0.10.0</small></h2><button id="drawerclose" aria-label="Menü bezárása">Bezárás</button></div>
     <section class="roomsec">
       <h2>Közös játék</h2>
       <div id="lobby-out">
@@ -302,6 +302,7 @@
           <div class="row"><select id="instsel"></select><select id="tunsel"></select></div>
           <p class="hint" id="l-inst"></p>
         </div>
+        <p class="hint" id="l-tone" hidden></p>
         <p class="hint" id="l-missing" hidden></p>
         <div class="actions">
           <button class="go" id="start">Indítás</button>
@@ -340,6 +341,15 @@
   <div class="in">
     <h2>Beállítások</h2>
     <div class="field"><label for="dev">Gitár bemenet (mikrofon vagy hangkártya)</label><select id="dev" style="width:100%"><option value="">Alapértelmezett</option></select></div>
+    <div class="field"><label><input type="checkbox" id="ampon"> Halljam a gitáromat a dal erősítőjével</label>
+      <div class="row" style="margin-top:6px">
+        <select id="ampmode" aria-label="Erősítő hangzása">
+          <option value="auto">A dal hangzása (váltásokkal együtt)</option>
+          <option value="clean">Tiszta</option><option value="crunch">Crunch</option><option value="lead">Torzított</option>
+          <option value="highgain">High gain</option><option value="bass">Basszus</option><option value="acoustic">Akusztikus</option>
+        </select></div>
+      <label for="ampvol" style="margin-top:6px">A gitár hangereje</label><input type="range" id="ampvol" min="0" max="1.5" step="0.05">
+      <p class="hint" id="amphint">Fejhallgatóval használd (hangszóró + mikrofon gerjedhet). Ha a hangkártyád közvetlen monitorozásával hallod a gitárt, azt kapcsold le, különben duplán szól.</p></div>
     <div class="field"><label for="tol">Pontozás szigorúsága</label>
       <select id="tol" style="width:100%">
         <option value="strict">Szigorú – pontos hangolás és időzítés</option>
@@ -374,19 +384,20 @@
   </div>
 </dialog>
 
-<script src="vendor/jszip.min.js?v=0.9.0"></script>  <!-- JSZip 3.10.1 (MIT) -->
-<script src="vendor/peerjs.min.js?v=0.9.0"></script>  <!-- PeerJS 1.5.4 (MIT) -->
-<script src="js/core.js?v=0.9.0"></script>
-<script src="js/instrument.js?v=0.9.0"></script>
-<script src="js/library.js?v=0.9.0"></script>
-<script src="js/player.js?v=0.9.0"></script>
-<script src="js/mic.js?v=0.9.0"></script>
-<script src="js/judge.js?v=0.9.0"></script>
-<script src="js/highway.js?v=0.9.0"></script>
-<script src="js/game.js?v=0.9.0"></script>
-<script src="js/net.js?v=0.9.0"></script>
-<script src="js/songlist.js?v=0.9.0"></script>
-<script src="js/tools.js?v=0.9.0"></script>
-<script src="js/app.js?v=0.9.0"></script>
+<script src="vendor/jszip.min.js?v=0.10.0"></script>  <!-- JSZip 3.10.1 (MIT) -->
+<script src="vendor/peerjs.min.js?v=0.10.0"></script>  <!-- PeerJS 1.5.4 (MIT) -->
+<script src="js/core.js?v=0.10.0"></script>
+<script src="js/instrument.js?v=0.10.0"></script>
+<script src="js/library.js?v=0.10.0"></script>
+<script src="js/player.js?v=0.10.0"></script>
+<script src="js/mic.js?v=0.10.0"></script>
+<script src="js/judge.js?v=0.10.0"></script>
+<script src="js/highway.js?v=0.10.0"></script>
+<script src="js/game.js?v=0.10.0"></script>
+<script src="js/net.js?v=0.10.0"></script>
+<script src="js/amp.js?v=0.10.0"></script>
+<script src="js/songlist.js?v=0.10.0"></script>
+<script src="js/tools.js?v=0.10.0"></script>
+<script src="js/app.js?v=0.10.0"></script>
 </body>
 </html>

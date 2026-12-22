@@ -42,6 +42,7 @@ RSJ.settings = (function () {
     name: "", latencyMs: 0, sensitivity: 1.0, noteSpeed: 1.0, lowLeft: true,
     volume: 0.85, inputId: "", lastArr: "lead", showNames: true, tolerance: "normal",
     instGuitar: "orig", instBass: "orig", palette: null,
+    ampOn: false, ampMode: "auto", ampVol: 0.8,
   };
   let s = { ...defaults };
   try { Object.assign(s, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { /* privát mód */ }
