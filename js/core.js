@@ -39,7 +39,7 @@ RSJ.TYPE_NAMES = { lead: "Lead", rhythm: "Rhythm", combo: "Combo", bass: "Bass" 
 RSJ.settings = (function () {
   const KEY = "rsjam.settings.v1";
   const defaults = {
-    name: "", latencyMs: 0, sensitivity: 1.0, noteSpeed: 1.0, lowLeft: true,
+    name: "", latencyMs: 0, sensitivity: 1.0, sensBass: 1.15, noteSpeed: 1.0, lowLeft: true,
     volume: 0.85, inputId: "", lastArr: "lead", showNames: true, tolerance: "normal",
     instGuitar: "orig", instBass: "orig", palette: null,
     ampOn: false, ampMode: "auto", ampVol: 0.8,

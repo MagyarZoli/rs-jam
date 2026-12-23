@@ -48,7 +48,8 @@ RSJ.Game = class extends RSJ.Emitter {
     if (tp - (this._lastEval || 0) < 15) return;
     this._lastEval = tp;
     const lat = RSJ.settings.get("latencyMs");
-    const sens = RSJ.settings.get("sensitivity");
+    // basszusnál külön (alapból kicsit nagyobb) érzékenység
+    const sens = RSJ.instKind(this.arr) === "bass" ? RSJ.settings.get("sensBass") ?? 1.15 : RSJ.settings.get("sensitivity");
     const tol = RSJ.settings.get("tolerance");
     const evs = this.arr.prepared;
     const rate = this.player.audio.playbackRate || 1;
@@ -59,7 +60,9 @@ RSJ.Game = class extends RSJ.Emitter {
       if (this.judged[ev.i] != null) continue;
       if (ev.t < now - 3) continue;                 // ugrásnál a régiek kimaradnak
       if (!this.mic.active) { this.judged[ev.i] = "skip"; continue; }
-      const ctx = RSJ.Judge.prepare(this.mic, ev, this.arr.cents, sens, tol);
+      const k = this.cursor - 1;                    // a szomszéd hangok távolsága (a tűrés ne nyúljon át rájuk)
+      const gaps = [k > 0 ? (ev.t - evs[k - 1].t) / rate : 9, k + 1 < evs.length ? (evs[k + 1].t - ev.t) / rate : 9];
+      const ctx = RSJ.Judge.prepare(this.mic, ev, this.arr.cents, sens, tol, gaps);
       const frame = this.mic.perfToFrame(this.player.perfAt(ev.t) + lat);
       this.pending.set(ev.i, { ev, ctx, frame, done: 0, rs: [], born: tp });
     }

@@ -37,6 +37,38 @@ RSJ.Judge = (function () {
   function flux(x) { let s = 0; for (let i = 1; i < x.length; i++) { const d = x[i] - x[i - 1]; s += d * d; } return Math.sqrt(s / x.length); }
 
   const SEMI = Math.pow(2, 1 / 12);
+  const LOW_ONSET = 1.25;          // mély hangnál: ennyiszeres energia-ugrás 400 Hz alatt = pengetés
+
+  /* Mély hangok (basszus, < 110 Hz) periódus alapú ellenőrzése (YIN-szerű, ~12 kHz-re ritkítva).
+     A felhang-összeg itt gyenge: E1-nél (41 Hz) a szomszéd félhang csak 2,4 Hz-re van, ezt egy
+     rövid ablak spektrumában csak a magasabb felhangok választják szét – egy sötét hangú basszusnál
+     (nyakpickup, flatwound húr, lágy pengetés) azok halkak, és a hang „nem hallott”. A periódus
+     viszont pontosan mérhető. Visszaad: az eltérés centben a várt hangtól (az oktávval feljebb
+     mért periódust – gyakori mérési hiba gyenge alaphangnál – a várt hangnak veszi), vagy null. */
+  function lowPeriodCents(x, sr, f) {
+    const D = Math.max(1, Math.floor(sr / 12000)), srd = sr / D;
+    const n = Math.floor(x.length / D), y = new Float32Array(n);
+    for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < D; k++) s += x[i * D + k]; y[i] = s / D; }
+    const P = srd / f, tmax = Math.min(Math.floor(P * 1.6), (n >> 1) - 1);
+    if (tmax < P * 1.2) return null;                    // túl rövid az ablak
+    const W = n - tmax, d = new Float32Array(tmax + 2);
+    for (let t = 1; t <= tmax + 1 && t < n - W; t++) {
+      let s = 0;
+      for (let i = 0; i < W; i++) { const v = y[i] - y[i + t]; s += v * v; }
+      d[t] = s;
+    }
+    let run = 0, best = -1, bv = 1e9;
+    const cm = new Float32Array(tmax + 2);
+    for (let t = 1; t <= tmax; t++) { run += d[t]; cm[t] = (d[t] * t) / (run || 1); }
+    for (let t = Math.max(2, Math.floor(P * 0.42)); t < tmax; t++)
+      if (cm[t] < cm[t - 1] && cm[t] <= cm[t + 1] && cm[t] < bv) { bv = cm[t]; best = t; }
+    if (best < 0 || bv > 0.35) return null;             // nincs tiszta periódus
+    const a = cm[best - 1], b = cm[best], c = cm[best + 1];
+    const tau = best + ((a - c) / (2 * (a - 2 * b + c) || 1));
+    let cents = 1200 * Math.log2(P / tau);
+    if (Math.abs(cents - 1200) < 60) cents -= 1200;     // oktávval feljebb mérve → ugyanaz a hang
+    return cents;
+  }
   const SUB_THR = 1.3;
 
   /* a tűrésszintek */
@@ -45,14 +77,21 @@ RSJ.Judge = (function () {
     normal: { cents: 35, early: 0.09, late: 0.15, single: 1.5, chord: 1.2, part: 0.55, onset: 1.2 },
     loose:  { cents: 50, early: 0.12, late: 0.21, single: 1.3, chord: 1.1, part: 0.5, onset: 1.12 },
   };
-  function offsets(t) {
+  /* a próbált időeltolások; gaps = [előző hang óta, következő hangig] mp: gyors futamban a tűrés nem
+     nyúlik át a szomszéd hangra (különben annak a hangját is elfogadná – „rossz bund” is átmenne) */
+  function offsets(t, gaps) {
+    let early = t.early, late = t.late;
+    if (gaps) {
+      early = Math.min(early, Math.max(0.03, gaps[0] * 0.6));
+      late = Math.min(late, Math.max(0.06, gaps[1] * 0.85));
+    }
     const out = [];
-    for (let o = -t.early; o <= t.late + 1e-6; o += 0.03) out.push(Math.round(o * 1000) / 1000);
+    for (let o = -early; o <= late + 1e-6; o += 0.03) out.push(Math.round(o * 1000) / 1000);
     return out;
   }
 
   /* Egy hang (esemény) ítéletének előkészítése */
-  function prepare(mic, ev, cents, sens, tolName) {
+  function prepare(mic, ev, cents, sens, tolName, gaps) {
     const t = TOL[tolName] || TOL.normal;
     const sr = mic.sr;
     const freqs = ev.notes.map((n) => RSJ.midiHz(n.midi, cents));
@@ -65,10 +104,11 @@ RSJ.Judge = (function () {
       w: hann(n),
       tw: Math.round(0.035 * sr),
       legato: !!(ev.ho || ev.po || ev.tap),
+      low: fmin < 110,
       mute: !!ev.x,
       thr: (single ? t.single : t.chord) / sens,
       dets: [Math.pow(2, -t.cents / 1200), 1, Math.pow(2, t.cents / 1200)],
-      offsets: offsets(t),
+      offsets: offsets(t, gaps),
       need: ev.x ? 1 : Math.max(1, Math.round(t.part * freqs.length)),
     };
   }
@@ -86,7 +126,23 @@ RSJ.Judge = (function () {
     const lv = rms(x);
     const gate = Math.max(mic.noise * 2.5, 0.0025 / ctx.sens);
     const loud = lv >= gate;
-    const fr = flux(post) / (flux(pre) + 1e-9);     // a pengetés-tranziens erőssége ebben az ablakban
+    let fr = flux(post) / (flux(pre) + 1e-9);       // a pengetés-tranziens erőssége ebben az ablakban
+    if (ctx.low && fr <= ctx.t.onset) {
+      // mély hang: a lágy (ujjas, nyakpickupos) pengetésnek alig van magas tranziense, és halk jelnél a
+      // zaj elfedi – itt a 400 Hz alatti energia megugrása a pengetés jele
+      const seg = mic.read(centerFrame + off * sr - 0.015 * sr - tw, Math.round(0.01 * sr) + 2 * tw);
+      if (seg) {
+        const a = Math.exp(-2 * Math.PI * 400 / sr);
+        let z = 0, e1 = 0, e2 = 0;
+        const half = tw, mid = seg.length - tw;
+        for (let i = 0; i < seg.length; i++) {
+          z = (1 - a) * seg[i] + a * z;
+          if (i < half) e1 += z * z; else if (i >= mid) e2 += z * z;
+        }
+        const lr = Math.sqrt(e2 / (e1 + 1e-12));
+        if (lr > LOW_ONSET) fr = Math.max(fr, ctx.t.onset + (lr - LOW_ONSET));
+      }
+    }
     const onset = ctx.legato || fr > ctx.t.onset;
     let pass = 0, sum = 0;
     if (loud && ctx.mute) {                          // tompított („x”) pengetés: elég a hangindítás
@@ -113,8 +169,15 @@ RSJ.Judge = (function () {
         }
         const r = h / (nb + 1e-12);
         const rs = sub ? h / sub : 9;
+        let ok = r > thr && rs > SUB_THR / ctx.sens;
+        if (!ok && single && f0 < 110) {               // mély hang: periódus alapján (lásd lowPeriodCents)
+          // saját, rövidebb ablak (~2,6 periódus, min. 50 ms): gyors futamnál ne lógjon át a következő hangra
+          const xl = mic.read(centerFrame + off * sr + 0.008 * sr, Math.ceil(sr * Math.max(0.05, 2.7 / f0)));
+          const c = xl ? lowPeriodCents(xl, sr, f0) : null;
+          if (c != null && Math.abs(c) <= ctx.t.cents + 20) { ok = true; sum += thr * 1.2; }
+        }
         sum += Math.min(r, 6);
-        if (r > thr && rs > SUB_THR / ctx.sens) pass++;
+        if (ok) pass++;
       }
     }
     const pitch = loud && pass >= ctx.need;
@@ -138,8 +201,8 @@ RSJ.Judge = (function () {
   }
 
   /* Egyben (tesztekhez): minden ablak */
-  function judge(mic, ev, centerFrame, cents, sens, tolName) {
-    const ctx = prepare(mic, ev, cents, sens, tolName);
+  function judge(mic, ev, centerFrame, cents, sens, tolName, gaps) {
+    const ctx = prepare(mic, ev, cents, sens, tolName, gaps);
     return combine(ctx.offsets.map((o) => evalAt(mic, ctx, centerFrame, o)));
   }
 

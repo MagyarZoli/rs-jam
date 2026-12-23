@@ -535,6 +535,7 @@
     for (const dv of devs) sel.append(el("option", { value: dv.deviceId, text: dv.label || "Bemenet", selected: dv.deviceId === S.get("inputId") }));
     $("#tol").value = S.get("tolerance");
     $("#sens").value = S.get("sensitivity"); $("#sensv").textContent = S.get("sensitivity").toFixed(2);
+    $("#sensb").value = S.get("sensBass") ?? 1.15; $("#sensbv").textContent = (+(S.get("sensBass") ?? 1.15)).toFixed(2);
     $("#lat").value = S.get("latencyMs"); $("#latv").textContent = S.get("latencyMs");
     $("#nspeed").value = S.get("noteSpeed"); $("#nspeedv").textContent = S.get("noteSpeed").toFixed(1) + "×";
     $("#vol").value = S.get("volume");
@@ -643,6 +644,7 @@
   $("#ampvol").addEventListener("input", (e) => { S.set("ampVol", +e.target.value); amp.setVolume(+e.target.value); });
   $("#tol").addEventListener("change", (e) => S.set("tolerance", e.target.value));
   $("#sens").addEventListener("input", (e) => { S.set("sensitivity", +e.target.value); $("#sensv").textContent = (+e.target.value).toFixed(2); });
+  $("#sensb").addEventListener("input", (e) => { S.set("sensBass", +e.target.value); $("#sensbv").textContent = (+e.target.value).toFixed(2); });
   $("#lat").addEventListener("input", (e) => { S.set("latencyMs", +e.target.value); $("#latv").textContent = e.target.value; });
   $("#nspeed").addEventListener("input", (e) => { S.set("noteSpeed", +e.target.value); $("#nspeedv").textContent = (+e.target.value).toFixed(1) + "×"; });
   $("#vol").addEventListener("input", (e) => { S.set("volume", +e.target.value); player.setVolume(+e.target.value); });

@@ -69,7 +69,7 @@ RSJ.INSTRUMENTS = {
     ] },
   ],
 };
-RSJ.instKind = (arr) => (arr.type === "bass" || arr.strings === 4 ? "bass" : "guitar");
+RSJ.instKind = (arr) => (arr.type ? (arr.type === "bass" ? "bass" : "guitar") : arr.strings === 4 ? "bass" : "guitar");   // ukulele: gitárkotta
 
 /* a kottabeli húrok hozzárendelése a hangszer húrjaihoz: sorrendtartó, minimális bundeltolás.
    frets[i]: az i. kottahúron használt bundok (a capóhoz mérten); ha egy hozzárendelésnél valamelyik
