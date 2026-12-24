@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RS Jam</title>
-<link rel="stylesheet" href="vendor/fonts.css?v=0.12.0">
+<link rel="stylesheet" href="vendor/fonts.css?v=0.15.1">
 <style>
   :root {
     --stage: #17161c;
@@ -42,7 +42,20 @@
   input[type=text], select {
     background: var(--stage); border: 1px solid var(--seam); border-radius: var(--radius-ctl); padding: 7px 9px; min-width: 0;
   }
-  input[type=range] { accent-color: var(--teal-hi); width: 100%; }
+  /* csúszka: minden böngészőben egyformán (Chrome, Edge, Opera, Firefox, Safari) – saját sín és gomb */
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; background: transparent;
+    margin: 4px 0; padding: 0; border: none; cursor: pointer; display: block; }
+  input[type=range]:focus { outline: none; }
+  input[type=range]:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; border-radius: 4px; }
+  input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; border: none;
+    background: linear-gradient(to right, var(--teal) var(--p, 50%), var(--seam) var(--p, 50%)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; margin-top: -6px;
+    border-radius: 50%; background: var(--teal-hi); border: 2px solid var(--paper); box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: var(--seam); border: none; }
+  input[type=range]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--teal); }
+  input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: var(--teal-hi);
+    border: 2px solid var(--paper); box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+  input[type=checkbox] { accent-color: var(--teal-hi); width: 16px; height: 16px; vertical-align: -3px; margin-right: 6px; }
 
   /* fejléc */
   header {
@@ -124,6 +137,21 @@
   .popmenu button { display: block; width: 100%; text-align: left; background: none; border: none; padding: 6px 10px; font-size: 14px; }
   .popmenu button:hover { background: var(--tolex-2); }
   .popmenu .ttl { color: var(--muted); font-size: 12px; padding: 4px 10px; }
+  .secpop { position: fixed; z-index: 25; bottom: 58px; width: min(360px, calc(100vw - 24px)); background: var(--tolex);
+    border: 1px solid var(--seam); border-radius: var(--radius-ctl); box-shadow: 0 10px 30px rgba(0,0,0,.55); padding: 10px; }
+  .secpop .sechead { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+  .secpop .sechead span { flex: 1; font-weight: 600; }
+  .secpop .sechead button { padding: 3px 8px; font-size: 13px; }
+  .seclist { list-style: none; margin: 0; padding: 0; max-height: min(320px, 50vh); overflow: auto; }
+  .seclist li { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 4px; }
+  .seclist li:hover { background: var(--tolex-2); }
+  .seclist label { flex: 1; display: flex; gap: 8px; align-items: center; cursor: pointer; min-width: 0; }
+  .seclist .nm { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .seclist .tm { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .seclist .one { padding: 1px 8px; font-size: 12px; }
+  .secpop .hint { margin: 8px 0; font-size: 12.5px; }
+  .secpop .secact { display: flex; justify-content: flex-end; }
+  #secbtn.part { border-color: var(--teal); }
   .players { list-style: none; margin: 8px 0 0; padding: 0; }
   .players li { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: center; padding: 5px 0; }
   .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--seam); }
@@ -238,7 +266,7 @@
 
 <main>
   <aside class="drawer" id="drawer" aria-label="Menü">
-    <div class="dhead"><h2>Menü <small id="ver" style="font:500 12px Barlow,sans-serif;color:var(--muted)">v0.12.0</small></h2><button id="drawerclose" aria-label="Menü bezárása">Bezárás</button></div>
+    <div class="dhead"><h2>Menü <small id="ver" style="font:500 12px Barlow,sans-serif;color:var(--muted)">v0.15.1</small></h2><button id="drawerclose" aria-label="Menü bezárása">Bezárás</button></div>
     <section class="roomsec">
       <h2>Közös játék</h2>
       <div id="lobby-out">
@@ -329,7 +357,7 @@
 <footer>
   <button id="pp" disabled>Lejátszás</button>
   <button id="restart" disabled>Elölről</button>
-  <select id="section" aria-label="Ugrás szakaszra" disabled><option value="">Szakasz…</option></select>
+  <button id="secbtn" aria-haspopup="dialog" aria-expanded="false" disabled>Szakaszok</button>
   <select id="speed" aria-label="Sebesség" disabled>
     <option value="1">100%</option><option value="0.9">90%</option><option value="0.8">80%</option>
     <option value="0.7">70%</option><option value="0.6">60%</option><option value="0.5">50%</option>
@@ -337,6 +365,13 @@
   <div class="prog" id="prog"><i id="progbar"></i></div>
   <div class="time" id="time">0:00 / 0:00</div>
 </footer>
+<div class="secpop" id="secpop" role="dialog" aria-label="Szakaszok kijelölése" hidden>
+  <div class="sechead"><span>Melyik részeket játszod?</span>
+    <button id="secall">Mind</button><button id="secnone">Egyik sem</button></div>
+  <ul class="seclist" id="seclist"></ul>
+  <p class="hint">Csak a kijelölt szakaszok szólnak, és csak ezek hangjai számítanak a pontba. A ▶ csak azt az egy szakaszt játssza le.</p>
+  <div class="secact"><button class="go" id="secplay">Kijelöltek lejátszása</button></div>
+</div>
 
 <dialog id="dlg-set">
   <div class="in">
@@ -370,6 +405,13 @@
       <div class="swatches" id="swatches"></div>
       <p class="hint">Kattints egy színre a módosításhoz. A 7. és 8. húr színe a bővített hangszereknél kell.</p></div>
     <div class="field"><label><input type="checkbox" id="lowleft"> A mély E húr felül (mint a Rocksmithben)</label></div>
+    <div class="field"><label for="guideline">Segédvonal (merre jön a következő hang)</label>
+      <select id="guideline" style="width:100%">
+        <option value="off">Nincs</option>
+        <option value="board">A hangok helye a fogólapon (a padlón)</option>
+        <option value="notes">A hangokat köti össze (a húrok színével)</option>
+      </select></div>
+    <div class="field"><label><input type="checkbox" id="bprev"> Közeledő hangok halványan a fogólapon (hová fognak esni)</label></div>
     <div class="actions" style="display:flex;justify-content:flex-end"><button class="go" id="set-ok">Kész</button></div>
   </div>
 </dialog>
@@ -386,20 +428,20 @@
   </div>
 </dialog>
 
-<script src="vendor/jszip.min.js?v=0.12.0"></script>  <!-- JSZip 3.10.1 (MIT) -->
-<script src="vendor/peerjs.min.js?v=0.12.0"></script>  <!-- PeerJS 1.5.4 (MIT) -->
-<script src="js/core.js?v=0.12.0"></script>
-<script src="js/instrument.js?v=0.12.0"></script>
-<script src="js/library.js?v=0.12.0"></script>
-<script src="js/player.js?v=0.12.0"></script>
-<script src="js/mic.js?v=0.12.0"></script>
-<script src="js/judge.js?v=0.12.0"></script>
-<script src="js/highway.js?v=0.12.0"></script>
-<script src="js/game.js?v=0.12.0"></script>
-<script src="js/net.js?v=0.12.0"></script>
-<script src="js/amp.js?v=0.12.0"></script>
-<script src="js/songlist.js?v=0.12.0"></script>
-<script src="js/tools.js?v=0.12.0"></script>
-<script src="js/app.js?v=0.12.0"></script>
+<script src="vendor/jszip.min.js?v=0.15.1"></script>  <!-- JSZip 3.10.1 (MIT) -->
+<script src="vendor/peerjs.min.js?v=0.15.1"></script>  <!-- PeerJS 1.5.4 (MIT) -->
+<script src="js/core.js?v=0.15.1"></script>
+<script src="js/instrument.js?v=0.15.1"></script>
+<script src="js/library.js?v=0.15.1"></script>
+<script src="js/player.js?v=0.15.1"></script>
+<script src="js/mic.js?v=0.15.1"></script>
+<script src="js/judge.js?v=0.15.1"></script>
+<script src="js/highway.js?v=0.15.1"></script>
+<script src="js/game.js?v=0.15.1"></script>
+<script src="js/net.js?v=0.15.1"></script>
+<script src="js/amp.js?v=0.15.1"></script>
+<script src="js/songlist.js?v=0.15.1"></script>
+<script src="js/tools.js?v=0.15.1"></script>
+<script src="js/app.js?v=0.15.1"></script>
 </body>
 </html>

@@ -42,10 +42,11 @@ RSJ.settings = (function () {
     name: "", latencyMs: 0, sensitivity: 1.0, sensBass: 1.15, noteSpeed: 1.0, lowLeft: true,
     volume: 0.85, inputId: "", lastArr: "lead", showNames: true, tolerance: "normal",
     instGuitar: "orig", instBass: "orig", palette: null,
-    ampOn: false, ampMode: "auto", ampVol: 0.8,
+    ampOn: false, ampMode: "auto", ampVol: 0.8, guideLine: "off", boardPreview: true,
   };
   let s = { ...defaults };
   try { Object.assign(s, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { /* privát mód */ }
+  if (s.guideLine === true) s.guideLine = "board"; else if (s.guideLine === false) s.guideLine = "off";   // régi (be/ki) beállítás
   const api = new RSJ.Emitter();
   api.get = (k) => s[k];
   api.all = () => ({ ...s });

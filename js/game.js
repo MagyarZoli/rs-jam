@@ -18,11 +18,27 @@ RSJ.Game = class extends RSJ.Emitter {
     this.reset();
   }
 
-  reset() {
-    this.judged = new Array(this.arr.prepared.length).fill(null);
-    this.st = { score: 0, streak: 0, best: 0, mult: 1, perfect: 0, good: 0, miss: 0, total: this.arr.prepared.length };
+  /* új menet (elölről, vagy a kijelölt szakaszok): minden nulláról indul. segs: [[t0, t1], ...] a
+     kijelölt szakaszok – ilyenkor csak az ezekbe eső hangok számítanak (a többi "off": halványan
+     látszik, nincs pontozva) */
+  reset(segs) {
+    if (segs !== undefined) this.segs = segs && segs.length ? segs : null;
+    const evs = this.arr.prepared;
+    this.judged = new Array(evs.length).fill(null);
+    this.pts = new Array(evs.length).fill(0);
+    let total = evs.length;
+    if (this.segs) {
+      total = 0;
+      for (const ev of evs) {
+        if (this.segs.some(([a, b]) => ev.t >= a - 0.02 && ev.t < b - 0.02)) total++;
+        else this.judged[ev.i] = "off";
+      }
+    }
+    this.st = { score: 0, streak: 0, best: 0, mult: 1, perfect: 0, good: 0, miss: 0, total };
     this.cursor = 0;
+    this.pmul = new Array(evs.length).fill(1);
     this.pending = new Map();
+    this.sus = {}; this._susCtx = new Map();
     this.emit("stats", this.stats());
   }
 
@@ -30,7 +46,19 @@ RSJ.Game = class extends RSJ.Emitter {
   rewindTo(t) {
     this.cursor = RSJ.lowerBound(this.arr.prepared, t - 0.3);
     this.pending = new Map();
-    for (let i = this.cursor; i < this.judged.length; i++) this.judged[i] = null;
+    this.sus = {}; this._susCtx = new Map();
+    // a pozíció utáni, már elbírált hangok pontjai lejönnek (különben újrajátszáskor duplán számítana)
+    const s = this.st, evs = this.arr.prepared;
+    let undone = false;
+    for (let k = this.cursor; k < evs.length; k++) {
+      const i = evs[k].i, j = this.judged[i];
+      if (j === "off") continue;
+      if (j === "hit") { s.score -= this.pts[i]; if (this.pts[i] >= 100 * (this.pmul[i] || 1)) s.perfect--; else s.good--; undone = true; }
+      else if (j === "miss") { s.miss--; undone = true; }
+      this.pts[i] = 0;
+      this.judged[i] = null;
+    }
+    if (undone) { s.streak = 0; s.mult = 1; this.emit("stats", this.stats()); }
   }
 
   stats() {
@@ -66,6 +94,7 @@ RSJ.Game = class extends RSJ.Emitter {
       const frame = this.mic.perfToFrame(this.player.perfAt(ev.t) + lat);
       this.pending.set(ev.i, { ev, ctx, frame, done: 0, rs: [], born: tp });
     }
+    this._sustainCheck(now, tp, sens, tol);
     for (const [i, p] of this.pending) {
       if (this.judged[i] != null) { this.pending.delete(i); continue; }
       const offs = p.ctx.offsets;
@@ -86,6 +115,27 @@ RSJ.Game = class extends RSJ.Emitter {
     }
   }
 
+  /* kitartott hangok: szól-e még a hang (a legfrissebb hangból, ~15× mp-enként)? sus[i] 0..1,
+     simítva – a sáv ebből halványítja / erősíti a szalagot */
+  _sustainCheck(now, tp, sens, tol) {
+    if (!this.mic.active || tp - (this._lastSus || 0) < 66) return;
+    this._lastSus = tp;
+    this.sus = this.sus || {};
+    this._susCtx = this._susCtx || new Map();
+    const evs = this.arr.prepared;
+    for (let k = Math.max(0, RSJ.lowerBound(evs, now - 12)); k < evs.length && evs[k].t < now - 0.12; k++) {
+      const ev = evs[k];
+      if (!(ev.d > 0.12) || ev.end <= now) continue;
+      let ctx = this._susCtx.get(ev.i);
+      if (!ctx) { ctx = RSJ.Judge.prepare(this.mic, ev, this.arr.cents, sens, tol); this._susCtx.set(ev.i, ctx); }
+      const frame = this.mic.endFrame - ctx.n - Math.round(0.012 * this.mic.sr);
+      const r = RSJ.Judge.evalAt(this.mic, ctx, frame, 0);
+      if (!r) continue;
+      const prev = this.sus[ev.i] ?? 1;
+      this.sus[ev.i] = prev + ((r.pitch ? 1 : 0) - prev) * 0.45;
+    }
+  }
+
   _result(ev, r) {
     const s = this.st;
     if (r.hit) {
@@ -93,7 +143,8 @@ RSJ.Game = class extends RSJ.Emitter {
       s.streak++;
       s.best = Math.max(s.best, s.streak);
       s.mult = Math.min(4, 1 + Math.floor(s.streak / 10));
-      s.score += (perfect ? 100 : 60) * s.mult;
+      const pts = (perfect ? 100 : 60) * s.mult;
+      s.score += pts; this.pts[ev.i] = pts; this.pmul[ev.i] = s.mult;
       if (perfect) s.perfect++; else s.good++;
       s.dtSum = (s.dtSum || 0) + r.dt; s.dtN = (s.dtN || 0) + 1;   // átlagos időzítés (a késleltetés-javaslathoz)
       this.judged[ev.i] = "hit";

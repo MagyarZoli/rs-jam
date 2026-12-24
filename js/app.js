@@ -108,6 +108,7 @@
 
   function makeGame() {
     if (!app.song) { app.game = null; return; }
+    app.segs = null;
     app.game = new RSJ.Game(app.song, app.arrIndex, player, mic, RSJ.instChoice(app.song.chart.arrangements[app.arrIndex], app.song.id));
     app.game.on("stats", updateHud);
     app.game.on("judge", onJudge);
@@ -216,9 +217,13 @@
   function control(m) {
     if (app.room) app.room.control(m); else onPlay(m);
   }
-  function startAt(pos, fresh) {
+  function startAt(pos, fresh, segs) {
     if (!app.song) return;
-    control({ type: "start", at: ctlNow() + 3000, pos, rate: app.rate, fresh: !!fresh, song: app.song.id });
+    // a dal vége után nem folytatódik a régi menet: új menet, nulláról (különben az előző pontjaihoz adódna)
+    if (app.runEnded) { fresh = true; if (segs === undefined) segs = app.segs && pos < app.segs[app.segs.length - 1][1] ? app.segs : null; }
+    if (!fresh) segs = app.segs;
+    app.runEnded = false;
+    control({ type: "start", at: ctlNow() + 3000, pos, rate: app.rate, fresh: !!fresh, segs: segs || null, song: app.song.id });
   }
 
   let countTm = null;
@@ -230,7 +235,7 @@
       const local = app.room ? app.room.toLocal(m.at) : m.at;
       app.rate = m.rate || 1;
       player.setRate(app.rate);
-      if (m.fresh) { app.game.reset(); app.missWhy = {}; }
+      if (m.fresh) { app.game.reset(m.segs || null); app.missWhy = {}; app.segs = m.segs || null; app.segDone = false; }
       songList.stopPreview(true);
       setDrawer(false);
       app.game.rewindTo(m.pos);
@@ -252,6 +257,7 @@
       if (app.testBuffer && mic.source) { try { mic.source.stop(); } catch (e) {} }
     } else if (m.type === "stop") {
       clearInterval(countTm); player.cancelStart(); player.pause();
+      app.runEnded = true;
       if (m.ended) showResults(); else { player.seek(0); show("ov-lobby"); fillLobby(); }
       app.ready = false; syncMe();
     } else if (m.type === "tick" && app.mode === "client") {
@@ -271,18 +277,93 @@
 
   function updateTransport() {
     const ctl = isCtl() && !!app.song;
-    for (const id of ["pp", "restart", "section", "speed"]) $("#" + id).disabled = !ctl;
+    for (const id of ["pp", "restart", "secbtn", "speed"]) $("#" + id).disabled = !ctl;
+    if (!ctl) secPop(false);
     $("#pp").textContent = player.playing ? "Szünet" : "Lejátszás";
   }
 
-  function fillSections() {
-    const sel = $("#section"); sel.textContent = "";
-    sel.append(el("option", { value: "", text: "Szakasz…" }));
+  /* --- szakaszok ------------------------------------------------------------------------------
+     A menüben kijelölhető, mely szakaszokat játszod: csak azok szólnak (a köztük lévő részeket
+     átugorja, előtte 1,5 mp bevezetővel), és csak azok hangjai számítanak a pontba. */
+  function songSecs() {
     const secs = (app.song && app.song.chart.sections) || [];
-    const count = {};
-    for (const s of secs) {
+    const end = (player.duration || app.song?.duration || 0) + 1;
+    return secs.map((s, i) => ({ name: s.name, t0: s.t, t1: i + 1 < secs.length ? secs[i + 1].t : Math.max(end, s.t + 1) }));
+  }
+  function fillSections() {
+    if (app.secFor !== (app.song && app.song.id)) { app.secFor = app.song && app.song.id; app.secSel = null; }
+    const list = $("#seclist"); list.textContent = "";
+    const secs = songSecs(), count = {};
+    secs.forEach((s, i) => {
       count[s.name] = (count[s.name] || 0) + 1;
-      sel.append(el("option", { value: s.t, text: `${s.name}${count[s.name] > 1 ? " " + count[s.name] : ""} – ${RSJ.fmtTime(s.t)}` }));
+      const cb = el("input", { type: "checkbox" });
+      cb.checked = !app.secSel || app.secSel.has(i);
+      cb.addEventListener("change", () => {
+        const sel = app.secSel ? new Set(app.secSel) : new Set(secs.map((_, k) => k));
+        if (cb.checked) sel.add(i); else sel.delete(i);
+        app.secSel = sel.size === secs.length ? null : sel;
+        secLabel();
+      });
+      const one = el("button", { class: "one", title: "Csak ez a szakasz", text: "▶" });
+      one.addEventListener("click", () => { app.secSel = new Set([i]); fillSections(); playRun(); });
+      list.append(el("li", {}, el("label", {}, cb,
+        el("span", { class: "nm", text: `${s.name}${count[s.name] > 1 ? " " + count[s.name] : ""}` }),
+        el("span", { class: "tm", text: RSJ.fmtTime(s.t0) })), one));
+    });
+    if (!secs.length) list.append(el("li", {}, el("span", { class: "nm", text: "Ennek a dalnak nincsenek szakaszai." })));
+    secLabel();
+  }
+  function secLabel() {
+    const n = songSecs().length, k = app.secSel ? app.secSel.size : n;
+    $("#secbtn").textContent = app.secSel ? `Szakaszok (${k}/${n})` : "Szakaszok";
+    $("#secbtn").classList.toggle("part", !!app.secSel);
+    $("#secplay").disabled = k === 0;
+  }
+  /* a kijelölt szakaszok összevont időtartományai; null = az egész dal */
+  function selSegs() {
+    if (!app.secSel) return null;
+    const segs = [];
+    songSecs().forEach((s, i) => {
+      if (!app.secSel.has(i)) return;
+      const last = segs[segs.length - 1];
+      if (last && Math.abs(last[1] - s.t0) < 0.01) last[1] = s.t1; else segs.push([s.t0, s.t1]);
+    });
+    return segs.length ? segs : null;
+  }
+  /* új menet: az egész dal, vagy a kijelölt szakaszok – a pont nulláról indul */
+  function playRun() {
+    secPop(false);
+    const segs = selSegs();
+    if (app.secSel && !segs) return toast("Jelölj ki legalább egy szakaszt.", true);
+    startAt(segs ? Math.max(0, segs[0][0] - 1.5) : 0, true, segs);
+  }
+  function secPop(open) {
+    const pop = $("#secpop"), btn = $("#secbtn");
+    if (open == null) open = pop.hidden;
+    pop.hidden = !open; btn.setAttribute("aria-expanded", String(open));
+    if (open) {
+      fillSections();
+      const r = btn.getBoundingClientRect();
+      pop.style.left = Math.max(12, Math.min(r.left, window.innerWidth - pop.offsetWidth - 12)) + "px";
+    }
+  }
+  /* lejátszás közben: a kijelölt szakaszok közti részeket átugorja; az utolsó után vége */
+  function segGuard(now) {
+    const segs = app.segs;
+    if (!segs || !player.playing) return;
+    const k = segs.findIndex((s) => now < s[1] + 0.3);
+    if (k < 0) {
+      if (!app.segDone && isCtl()) { app.segDone = true; control({ type: "stop", ended: true, song: app.song.id }); }
+      return;
+    }
+    const pre = Math.max(0, segs[k][0] - 1.5);
+    if (now < pre - 0.25) {                              // a két szakasz közti rész: ugrás
+      player.seek(pre);
+      app.game.rewindTo(pre);
+      if (app.testBuffer) {
+        const ts = RSJ.audioCtx.getOutputTimestamp();
+        mic.startTestSignal(app.testBuffer, ts.contextTime + 0.02, pre + 0.02 * (app.rate || 1), app.rate);
+      }
     }
   }
 
@@ -301,7 +382,7 @@
     if (app.room) sendScoreSoon();
     if (!app.room) { app.scores = { me: { name: myName(), arr: arrLabel(), ...scorePayload() } }; renderBoard(); }
   }
-  const JCH = { hit: "h", miss: "m", skip: "s" };
+  const JCH = { hit: "h", miss: "m", skip: "s", off: "o" };
   function scorePayload() {
     const s = app.lastStats || {};
     // j: minden hang állapota egy-egy betűvel – ebből rajzolják a többiek a te sávodat
@@ -358,10 +439,10 @@
         for (let i = 0; i < j.length; i++) {
           if (j[i] === v.j[i] || (j[i] !== "h" && j[i] !== "m")) continue;
           const ev = v.arr.prepared[i] && v.arr.prepared[i].i === i ? v.arr.prepared[i] : v.arr.prepared.find((e) => e.i === i);
-          if (ev && v.j.length) for (const note of ev.notes) v.hw.noteFlash(note.s, j[i] === "h", note.f);
+          if (ev && v.j.length) for (const note of ev.notes) v.hw.noteFlash(note.s, j[i] === "h", note.f, false, v.hw.spanOf(ev));
         }
         v.j = j;
-        v.judged = Array.from(j, (ch) => (ch === "h" ? "hit" : ch === "m" ? "miss" : null));
+        v.judged = Array.from(j, (ch) => (ch === "h" ? "hit" : ch === "m" ? "miss" : ch === "o" ? "off" : null));
       }
     }
   }
@@ -369,7 +450,7 @@
     for (const v of peers.values()) {
       if (!v.arr) { v.hw.cx.clearRect(0, 0, v.hw.W, v.hw.H); continue; }
       v.hw.draw({ arr: v.arr, now, beats: app.song.chart.beats || [], sections: null,
-        judged: v.judged || [], lowLeft: S.get("lowLeft"), speed: S.get("noteSpeed") });
+        judged: v.judged || [], lowLeft: S.get("lowLeft"), speed: S.get("noteSpeed"), guide: S.get("guideLine") });
     }
   }
 
@@ -378,7 +459,8 @@
   const MISS_WHY = { silent: "nem hallottam", noonset: "nem volt új pengetés", wrong: "más hang szólt" };
   function onJudge(ev, r) {
     const perfect = r.hit && Math.abs(r.dt) <= 0.05;
-    for (const note of ev.notes) hw.noteFlash(note.s, r.hit, note.f, perfect);
+    const span = hw.spanOf(ev);                        // üres húrnál: a rögzített helyén villanjon
+    for (const note of ev.notes) hw.noteFlash(note.s, r.hit, note.f, perfect, span);
     if (!r.hit && r.reason) app.missWhy[r.reason] = (app.missWhy[r.reason] || 0) + 1;
     const k = !r.hit ? "miss" : perfect ? "perfect" : "good";
     const j = $("#judgement");
@@ -541,9 +623,21 @@
     $("#vol").value = S.get("volume");
     $("#ampon").checked = S.get("ampOn"); $("#ampmode").value = S.get("ampMode"); $("#ampvol").value = S.get("ampVol");
     $("#lowleft").checked = S.get("lowLeft");
+    $("#guideline").value = S.get("guideLine") || "off";
+    $("#bprev").checked = !!S.get("boardPreview");
     fillPalette();
     d.showModal();
+    paintRanges();
   }
+
+  /* csúszkák kitöltése (Chromium-alapú böngészőkben a sín bal része színes – CSS-változóval) */
+  function paintRanges() {
+    for (const r of document.querySelectorAll("input[type=range]")) {
+      const p = ((r.value - r.min) / (r.max - r.min)) * 100;
+      r.style.setProperty("--p", `${Math.max(0, Math.min(100, p))}%`);
+    }
+  }
+  document.addEventListener("input", (e) => { if (e.target.matches && e.target.matches("input[type=range]")) paintRanges(); });
 
   /* húrszínek: előre megadott paletták + saját színek */
   function fillPalette() {
@@ -595,14 +689,18 @@
     S.set("lastArr", app.song.arrs[app.arrIndex].type);
     makeGame(); fillLobby(); syncMe();
   });
-  $("#start").addEventListener("click", () => startAt(0, true));
+  $("#start").addEventListener("click", playRun);
   $("#ready").addEventListener("click", async () => { await RSJ.ensureAudio(); app.ready = !app.ready; fillLobby(); syncMe(); });
   $("#pp").addEventListener("click", () => {
     if (player.playing) control({ type: "pause", pos: player.now(), song: app.song.id });
     else startAt(player.now(), false);
   });
-  $("#restart").addEventListener("click", () => startAt(0, true));
-  $("#section").addEventListener("change", (e) => { if (e.target.value !== "") startAt(Math.max(0, +e.target.value - 1.5), false); e.target.value = ""; });
+  $("#restart").addEventListener("click", playRun);
+  $("#secbtn").addEventListener("click", (e) => { e.stopPropagation(); secPop(); });
+  $("#secall").addEventListener("click", () => { app.secSel = null; fillSections(); });
+  $("#secnone").addEventListener("click", () => { app.secSel = new Set(); fillSections(); });
+  $("#secplay").addEventListener("click", playRun);
+  document.addEventListener("pointerdown", (e) => { if (!$("#secpop").hidden && !e.target.closest("#secpop, #secbtn")) secPop(false); });
   $("#speed").addEventListener("change", (e) => { app.rate = +e.target.value; if (player.playing) startAt(player.now(), false); });
   $("#prog").addEventListener("click", (e) => {
     if (!isCtl() || !app.song) return;
@@ -610,7 +708,7 @@
     const pos = ((e.clientX - r.left) / r.width) * player.duration;
     if (player.playing) startAt(pos, false); else control({ type: "pause", pos, song: app.song.id });
   });
-  $("#r-again").addEventListener("click", () => startAt(0, true));
+  $("#r-again").addEventListener("click", playRun);
   $("#r-close").addEventListener("click", () => { show("ov-lobby"); fillLobby(); });
   $("#demo").addEventListener("click", async () => {
     try {
@@ -624,7 +722,7 @@
   $("#menubtn").addEventListener("click", () => setDrawer(!$("#drawer").classList.contains("open")));
   $("#drawerclose").addEventListener("click", () => setDrawer(false));
   $("#stage").addEventListener("pointerdown", () => setDrawer(false));
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") setDrawer(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { setDrawer(false); secPop(false); } });
   $("#join").addEventListener("click", joinRoom);
   $("#joincode").addEventListener("keydown", (e) => { if (e.key === "Enter") joinRoom(); });
   $("#leave").addEventListener("click", leaveRoom);
@@ -649,6 +747,8 @@
   $("#nspeed").addEventListener("input", (e) => { S.set("noteSpeed", +e.target.value); $("#nspeedv").textContent = (+e.target.value).toFixed(1) + "×"; });
   $("#vol").addEventListener("input", (e) => { S.set("volume", +e.target.value); player.setVolume(+e.target.value); });
   $("#lowleft").addEventListener("change", (e) => S.set("lowLeft", e.target.checked));
+  $("#guideline").addEventListener("change", (e) => S.set("guideLine", e.target.value));
+  $("#bprev").addEventListener("change", (e) => S.set("boardPreview", e.target.checked));
   $("#calib").addEventListener("click", async () => {
     const msg = $("#calibmsg");
     try {
@@ -671,10 +771,12 @@
     if (!app.game) { hw.cx.clearRect(0, 0, hw.W, hw.H); return; }
     app.game.update();
     const now = player.now();
+    segGuard(now);
     if (S.get("ampOn") && (frame.n = (frame.n || 0) + 1) % 6 === 0) updateTone();   // hangzásváltás a dalban
     if (peers.size) drawPeers(now);
     hw.draw({ arr: app.game.arr, now, beats: app.song.chart.beats || [], sections: app.song.chart.sections,
-      judged: app.game.judged, lowLeft: S.get("lowLeft"), speed: S.get("noteSpeed") });
+      judged: app.game.judged, lowLeft: S.get("lowLeft"), speed: S.get("noteSpeed"),
+      guide: S.get("guideLine"), preview: S.get("boardPreview"), sus: mic.active ? app.game.sus : null });
     const d = player.duration || app.song.duration || 1;
     $("#progbar").style.width = `${Math.min(100, (now / d) * 100)}%`;
     $("#time").textContent = `${RSJ.fmtTime(now)} / ${RSJ.fmtTime(d)}`;
